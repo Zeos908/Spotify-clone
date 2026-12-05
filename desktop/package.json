@@ -1,0 +1,65 @@
+{
+  "name": "oto-desktop",
+  "productName": "Oto",
+  "version": "1.0.0",
+  "description": "Oto, a music player for your own MP3s",
+  "author": "Oto",
+  "private": true,
+  "type": "commonjs",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/tags.test.js",
+    "test:ui": "node test/ui.e2e.js",
+    "test:electron": "node test/electron.e2e.js",
+    "icons": "node build/make-icons.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.65.2",
+    "resedit": "3.1.1"
+  },
+  "build": {
+    "appId": "com.oto.player",
+    "productName": "Oto",
+    "copyright": "Oto",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "app/**/*",
+      "assets/**/*"
+    ],
+    "asar": true,
+    "afterPack": "build/after-pack.js",
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Oto",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Oto-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Oto-Portable-${version}.${ext}"
+    }
+  }
+}

@@ -8,5 +8,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
+    // The desktop app in desktop/ has its own tests (node --test).
+    include: ['src/**/*.test.ts'],
   },
 })

@@ -1,0 +1,232 @@
+// Drives the real app: imports MP3s, plays them, makes playlists, edits and
+// deletes songs, then restarts the app and checks everything was kept.
+//
+//   node test/electron.e2e.js                 (runs `electron .`)
+//   OTO_EXE=dist/win-unpacked/Oto.exe node test/electron.e2e.js   (packaged app)
+//   SCREENSHOTS=some/folder ...               (also saves screenshots)
+'use strict'
+const { _electron: electron } = require('playwright-core')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const fx = require('./fixtures.js')
+
+const ROOT = path.join(__dirname, '..')
+const shots = process.env.SCREENSHOTS
+let step = 0
+let currentPage = null
+function log(msg) {
+  console.log(`${String(++step).padStart(2)}. ${msg}`)
+}
+
+async function launch(userData) {
+  const exe = process.env.OTO_EXE
+  const args = exe ? [] : [ROOT]
+  if (process.platform === 'linux') args.unshift('--no-sandbox')
+  const app = await electron.launch({
+    executablePath: exe ? path.resolve(exe) : require('electron'),
+    args,
+    // Linux without a UTF-8 locale drops non-ASCII file names (Windows paths are always Unicode).
+    env: { ...process.env, ...(process.platform === 'linux' ? { LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } : {}), OTO_USER_DATA: userData },
+    timeout: 60000,
+  })
+  const page = await app.firstWindow()
+  page.setDefaultTimeout(15000)
+  page.on('pageerror', (err) => {
+    console.error('PAGE ERROR:', err)
+    process.exitCode = 1
+  })
+  page.on('console', (m) => m.type() === 'error' && console.error('console.error:', m.text()))
+  await page.waitForSelector('body.ready')
+  currentPage = page
+  return { app, page }
+}
+
+const rowTitles = (page) => page.$$eval('#main .row[data-id] .t-title', (els) => els.map((e) => e.textContent))
+const snap = async (page, name) => shots && page.screenshot({ path: path.join(shots, `${name}.png`) })
+const view = (page, name) => page.waitForSelector(`#main[data-view="${name}"]`)
+async function go(page, hash) {
+  await page.evaluate((h) => (location.hash = h), hash)
+  await view(page, hash.split('/')[1])
+}
+
+async function waitPlaying(page, title) {
+  await page.waitForFunction(
+    (t) => {
+      const o = window.__oto
+      const cur = o.player.track()
+      return cur && cur.title === t && !o.audio.paused && o.audio.currentTime > 0.3
+    },
+    title,
+    { timeout: 20000 },
+  )
+}
+
+async function menuClick(page, label) {
+  const item = page.locator('.menu .menu-item', { hasText: label }).first()
+  await item.waitFor()
+  await item.click()
+}
+
+;(async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'oto-e2e-'))
+  const userData = path.join(work, 'user-data')
+  const files = fx.writeLibrary(path.join(work, 'music'))
+  if (shots) fs.mkdirSync(shots, { recursive: true })
+
+  let { app, page } = await launch(userData)
+  const win = await app.browserWindow(page)
+  await win.evaluate((w) => w.setSize(1360, 860))
+
+  log('starts with an empty library')
+  await page.getByText('Your library is empty').waitFor()
+  await snap(page, '01-empty')
+
+  log('imports six MP3s with different kinds of tags')
+  await page.setInputFiles('#file-input', files.map((f) => f.file))
+  await page.waitForFunction(() => window.__oto.lib.tracks.size === 6 && !window.__oto.imp.running)
+  await page.locator('.toast', { hasText: 'Added 6 songs' }).waitFor()
+  const titles = await rowTitles(page)
+  for (const f of files) assert.ok(titles.includes(f.expect.title), `missing ${f.expect.title} in ${titles}`)
+  const kataomoi = await page.locator('#main .row', { hasText: 'Kataomoi' }).locator('.t-artist').textContent()
+  assert.equal(kataomoi, 'Aimer')
+  assert.equal(await page.locator('#main img.row-cover[src^="blob:"]').count(), 4, 'four songs have cover art')
+  await snap(page, '02-songs')
+
+  log('skips files that are already in the library')
+  await page.setInputFiles('#file-input', files.map((f) => f.file))
+  await page.locator('.toast', { hasText: '6 already in your library' }).waitFor()
+  assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 6)
+
+  log('groups albums and orders tracks by track number')
+  await page.locator('.side-link', { hasText: 'Albums' }).click()
+  await view(page, 'albums')
+  const albums = await page.$$eval('.card .card-title', (els) => els.map((e) => e.textContent).sort())
+  assert.deepEqual(albums, ['Lemon', 'strobo', 'THE BOOK', 'アイドル'].sort())
+  await page.locator('.card', { hasText: 'THE BOOK' }).click()
+  await view(page, 'album')
+  assert.deepEqual(await rowTitles(page), ['夜に駆ける', '群青'])
+  assert.equal(await page.locator('#main .row[data-id] .num').first().textContent(), '2')
+
+  log('plays an album and skips to the next song')
+  await page.locator('#main .row[data-id]').first().dblclick()
+  await waitPlaying(page, '夜に駆ける')
+  assert.match(await page.title(), /夜に駆ける/)
+  assert.equal(await page.locator('#np-title').textContent(), '夜に駆ける')
+  await page.click('#next')
+  await waitPlaying(page, '群青')
+  await snap(page, '03-album-playing')
+
+  log('pauses and resumes with the space bar')
+  await page.locator('#main').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Space')
+  await page.waitForFunction(() => window.__oto.audio.paused)
+  await page.keyboard.press('Space')
+  await page.waitForFunction(() => !window.__oto.audio.paused)
+
+  log('seeks with the progress bar')
+  const seek = await page.locator('#seek').boundingBox()
+  await page.mouse.click(seek.x + seek.width * 0.6, seek.y + seek.height / 2)
+  const t = await page.evaluate(() => window.__oto.audio.currentTime)
+  assert.ok(t > 1.4, `seeked to ${t}`)
+
+  log('likes the playing song')
+  await page.click('#np-like')
+  await page.locator('.side-link', { hasText: 'Liked Songs' }).click()
+  await view(page, 'liked')
+  assert.deepEqual(await rowTitles(page), ['群青'])
+
+  log('creates a playlist and adds songs from the right-click menu')
+  await page.locator('.side-empty button', { hasText: 'Create playlist' }).click()
+  await page.fill('dialog input[name="name"]', 'Drive')
+  await page.click('dialog button[type="submit"]')
+  await page.getByText('This playlist is empty').waitFor()
+  await go(page, '#/songs')
+  await page.locator('#main .row', { hasText: 'Lemon' }).click({ button: 'right' })
+  await menuClick(page, 'Add to playlist')
+  await menuClick(page, 'Drive')
+  await page.locator('#main .row', { hasText: '怪獣の花唄' }).click({ button: 'right' })
+  await menuClick(page, 'Add to playlist')
+  await menuClick(page, 'Drive')
+  await page.locator('.side-pl', { hasText: 'Drive' }).click()
+  await view(page, 'playlist')
+  await page.waitForFunction(() => document.querySelectorAll('#main .row[data-id]').length === 2)
+  assert.deepEqual(await rowTitles(page), ['Lemon', '怪獣の花唄'])
+  await snap(page, '04-playlist')
+
+  log('selects several songs with Ctrl+click and queues them')
+  await go(page, '#/songs')
+  await page.locator('#main .row', { hasText: 'Lemon' }).click()
+  await page.locator('#main .row', { hasText: 'Kataomoi' }).click({ modifiers: ['Control'] })
+  assert.equal(await page.locator('#main .row.selected').count(), 2)
+  await page.locator('#main .row', { hasText: 'Kataomoi' }).click({ button: 'right' })
+  await menuClick(page, 'Add to queue')
+  await page.click('#queue-btn')
+  await page.locator('#panel .q-section', { hasText: 'Next in queue' }).waitFor()
+  assert.equal(await page.locator('#panel .q-section').first().locator('.q-row').count(), 2)
+  await snap(page, '05-queue')
+
+  log('search folds hiragana to katakana')
+  await page.fill('#search', 'あいどる')
+  await page.waitForFunction(() => location.hash.startsWith('#/search/'))
+  await page.waitForFunction(() => document.querySelectorAll('#main .row[data-id]').length === 1)
+  assert.deepEqual(await rowTitles(page), ['アイドル'])
+  await page.fill('#search', 'yoasobi')
+  await page.waitForFunction(() => document.querySelectorAll('#main .row[data-id]').length === 3)
+  assert.equal(await page.locator('#main .card.round .card-title').first().textContent(), 'YOASOBI')
+  await snap(page, '06-search')
+  await page.click('#search-clear')
+
+  log('edits song info')
+  await go(page, '#/songs')
+  await page.locator('#main .row', { hasText: 'Kataomoi' }).click({ button: 'right' })
+  await menuClick(page, 'Edit info')
+  await page.fill('dialog input[name="album"]', 'Walpurgis')
+  await page.fill('dialog input[name="title"]', 'Kataomoi (片想い)')
+  await page.click('dialog button[type="submit"]')
+  await page.locator('#main .row', { hasText: 'Kataomoi (片想い)' }).waitFor()
+  await page.locator('.side-link', { hasText: 'Albums' }).click()
+  await view(page, 'albums')
+  await page.locator('.card', { hasText: 'Walpurgis' }).waitFor()
+
+  log('deletes a song from the library and its playlists')
+  await go(page, '#/songs')
+  await page.locator('#main .row', { hasText: 'Lemon' }).click({ button: 'right' })
+  await menuClick(page, 'Delete from Oto')
+  await page.click('dialog button[type="submit"]')
+  await page.waitForFunction(() => window.__oto.lib.tracks.size === 5)
+  await page.locator('.side-pl', { hasText: 'Drive' }).click()
+  await view(page, 'playlist')
+  await page.waitForFunction(() => document.querySelectorAll('#main .row[data-id]').length === 1)
+
+  log('keeps the library, likes, playlists and last song after a restart')
+  const playing = await page.evaluate(() => window.__oto.player.track().title)
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await app.close()
+  ;({ app, page } = await launch(userData))
+  await page.waitForFunction(() => window.__oto.lib.tracks.size === 5)
+  assert.equal(await page.locator('.side-link', { hasText: 'Liked Songs' }).locator('.side-count').textContent(), '1')
+  assert.equal(await page.locator('.side-pl', { hasText: 'Drive' }).count(), 1)
+  await page.waitForFunction((t) => document.querySelector('#np-title').textContent === t, playing)
+  assert.equal(await page.evaluate(() => window.__oto.audio.paused), true, 'restored paused')
+  await page.click('#play')
+  await waitPlaying(page, playing)
+  await snap(page, '07-after-restart')
+
+  log('window is narrow-friendly')
+  const win2 = await app.browserWindow(page)
+  await win2.evaluate((w) => w.setSize(820, 600))
+  await page.waitForTimeout(300)
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  assert.ok(overflow <= 0, `horizontal overflow ${overflow}px`)
+  await snap(page, '08-narrow')
+
+  await app.close()
+  fs.rmSync(work, { recursive: true, force: true })
+  console.log(process.exitCode ? 'FAILED (page errors above)' : 'All checks passed')
+})().catch(async (err) => {
+  console.error(err)
+  if (shots && currentPage) await currentPage.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => {})
+  process.exit(1)
+})

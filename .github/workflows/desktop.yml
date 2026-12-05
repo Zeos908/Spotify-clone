@@ -1,0 +1,95 @@
+name: Desktop app
+
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+    # Pushing a tag like desktop-v1.0.0 also publishes a release.
+    tags: ['desktop-v*']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: End-to-end test (electron .)
+        run: xvfb-run -a npm run test:electron
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Build installer and portable exe
+        run: npm run dist
+      - name: End-to-end test of the packaged Oto.exe
+        run: npm run test:electron
+        env:
+          OTO_EXE: dist/win-unpacked/Oto.exe
+          SCREENSHOTS: e2e-screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oto-windows
+          path: |
+            desktop/dist/Oto-Setup-*.exe
+            desktop/dist/Oto-Portable-*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots-windows
+          path: desktop/e2e-screenshots
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: [test-linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: oto-windows
+          path: out
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          Oto for Windows: a music player for your own MP3s.
+
+          - **Oto-Setup-*.exe** installs Oto with Start menu and desktop shortcuts.
+          - **Oto-Portable-*.exe** runs without installing.
+
+          These files aren't code-signed, so Windows SmartScreen may say "Windows protected your PC".
+          Click **More info**, then **Run anyway**.
+          EOF
+          gh release create "$TAG" out/*.exe --repo "$GITHUB_REPOSITORY" --title "Oto for Windows ${TAG#desktop-v}" --notes-file notes.md
