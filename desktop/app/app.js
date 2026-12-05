@@ -1552,7 +1552,6 @@
         }
         upcoming.push(p)
       }
-      if (player.fromQueue && player.order[player.pos]) upcoming.unshift(player.pos)
     }
     const ctx = player.ctx
     panel.innerHTML = `<div class="panel-head"><h2>${ctx ? `<a href="${esc(ctx.href || '#/songs')}">${esc(ctx.title)}</a>` : 'Now playing'}</h2><button type="button" class="icon-btn small" data-action="close-panel" aria-label="Close" title="Close">${icon('x')}</button></div>
