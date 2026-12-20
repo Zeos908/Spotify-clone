@@ -108,8 +108,12 @@ function id3v1({ title = [], artist = [], album = [], year = '', track = 0 }) {
 
 const COLORS = { red: [220, 40, 60], green: [30, 215, 96], blue: [40, 90, 220], gold: [230, 180, 40] }
 
-/** The demo library used by the UI and Electron tests. */
-function library() {
+/**
+ * The demo library used by the UI and Electron tests.
+ * `extra` adds that many seconds to every song (the phone tests need songs that
+ * keep playing while they check things).
+ */
+function library({ extra = 0 } = {}) {
   const sjis = {
     yoruNi: [150, 233, 130, 201, 139, 236, 130, 175, 130, 233], // 夜に駆ける
   }
@@ -126,7 +130,7 @@ function library() {
           ['TYER', text(0, '2023')],
           ['APIC', apic(png(64, COLORS.red))],
         ]),
-        silentMp3(4),
+        silentMp3(4 + extra),
       ]),
     },
     {
@@ -141,13 +145,13 @@ function library() {
           ['TDRC', text(3, '2020-05-27')],
           ['APIC', apic(png(64, COLORS.green))],
         ]),
-        silentMp3(5),
+        silentMp3(5 + extra),
       ]),
     },
     {
       name: 'track02.mp3',
       expect: { title: '夜に駆ける', artist: 'YOASOBI', album: 'THE BOOK', track: 2, year: 2021, cover: false },
-      bytes: Buffer.concat([silentMp3(3), id3v1({ title: sjis.yoruNi, artist: Buffer.from('YOASOBI'), album: Buffer.from('THE BOOK'), year: '2021', track: 2 })]),
+      bytes: Buffer.concat([silentMp3(3 + extra), id3v1({ title: sjis.yoruNi, artist: Buffer.from('YOASOBI'), album: Buffer.from('THE BOOK'), year: '2021', track: 2 })]),
     },
     {
       name: 'gunjo.mp3',
@@ -161,7 +165,7 @@ function library() {
           ['TYER', text(0, '2021')],
           ['APIC', apic(png(64, COLORS.blue))],
         ]),
-        silentMp3(3),
+        silentMp3(3 + extra),
       ]),
     },
     {
@@ -176,20 +180,20 @@ function library() {
           ['TYE', text(0, '2018')],
           ['PIC', Buffer.concat([Buffer.from([0]), Buffer.from('PNG', 'latin1'), Buffer.from([3, 0]), png(64, COLORS.gold)])],
         ]),
-        silentMp3(3),
+        silentMp3(3 + extra),
       ]),
     },
     {
       name: 'Aimer - Kataomoi.mp3',
       expect: { title: 'Kataomoi', artist: 'Aimer', album: '', cover: false },
-      bytes: silentMp3(3),
+      bytes: silentMp3(3 + extra),
     },
   ]
 }
 
-function writeLibrary(dir) {
+function writeLibrary(dir, opts) {
   fs.mkdirSync(dir, { recursive: true })
-  return library().map((f) => {
+  return library(opts).map((f) => {
     const file = path.join(dir, f.name)
     fs.writeFileSync(file, f.bytes)
     return { ...f, file }

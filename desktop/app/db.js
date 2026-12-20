@@ -60,7 +60,7 @@ const DB = (() => {
     addSong: (track, audio, cover) =>
       tx(['tracks', 'audio', 'covers'], 'readwrite', (s) => {
         s.tracks.put(track)
-        s.audio.put(audio, track.id)
+        if (audio) s.audio.put(audio, track.id) // the Android app keeps songs as files instead
         if (cover) s.covers.put(cover.value, cover.id)
       }),
     putCover: (id, value) => tx(['covers'], 'readwrite', (s) => s.covers.put(value, id)),

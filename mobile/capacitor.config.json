@@ -1,0 +1,13 @@
+{
+  "appId": "com.oto.player",
+  "appName": "Oto",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#000000"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}

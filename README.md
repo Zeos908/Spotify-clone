@@ -4,9 +4,9 @@ A Spotify-like music web app focused on J-pop. Browse charts, anime hits and
 artists, search in Japanese or romaji, build playlists, and play full songs,
 or play your own MP3s.
 
-> **Just want to play your own MP3s on Windows?** See [`desktop/`](desktop/README.md):
-> Oto for Windows is an offline desktop app for your own files. Download it from the
-> [Releases](../../releases) page.
+> **Just want to play your own MP3s?** There are offline apps for your own files:
+> [Oto for Windows](desktop/README.md) and [Oto for Android](mobile/README.md).
+> Download them from the [Releases](../../releases) page.
 
 ## Where the music comes from
 

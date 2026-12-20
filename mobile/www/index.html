@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <title>Oto</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="main" id="main"></main>
+
+    <div class="dock" id="dock">
+      <div id="import-status" class="import-status" hidden></div>
+      <div id="toasts" class="toasts" aria-live="polite"></div>
+      <div class="mini" id="mini" hidden>
+        <button class="mini-open" id="mini-open" type="button" aria-label="Open player">
+          <span class="mini-cover" id="mini-cover"></span>
+          <span class="mini-text">
+            <span class="mini-title" id="mini-title"></span>
+            <span class="mini-artist" id="mini-artist"></span>
+          </span>
+        </button>
+        <button class="icon-btn like-btn" id="mini-like" type="button" aria-label="Save to Liked Songs" data-icon="heart"></button>
+        <button class="icon-btn" id="mini-play" type="button" aria-label="Play" data-icon="play"></button>
+        <div class="mini-progress"><div id="mini-bar"></div></div>
+      </div>
+      <nav class="tabs" id="tabs" aria-label="Sections">
+        <a class="tab" href="#/home" data-tab="home"><span data-icon="house"></span><span>Home</span></a>
+        <a class="tab" href="#/search" data-tab="search"><span data-icon="search"></span><span>Search</span></a>
+        <a class="tab" href="#/library" data-tab="library"><span data-icon="library"></span><span>Your Library</span></a>
+      </nav>
+    </div>
+
+    <section class="np" id="np" hidden aria-label="Now playing">
+      <div class="np-inner" id="np-inner">
+        <header class="np-head">
+          <button class="icon-btn" id="np-close" type="button" aria-label="Close player" data-icon="chevron-down"></button>
+          <button class="np-context" id="np-context" type="button">
+            <span class="np-context-kind" id="np-context-kind"></span>
+            <span class="np-context-name" id="np-context-name"></span>
+          </button>
+          <button class="icon-btn" id="np-more" type="button" aria-label="More options" data-icon="ellipsis-vertical"></button>
+        </header>
+        <div class="np-art" id="np-art"></div>
+        <div class="np-meta">
+          <div class="np-text">
+            <div class="np-title" id="np-title"></div>
+            <button class="np-artist" id="np-artist" type="button"></button>
+          </div>
+          <button class="icon-btn like-btn big" id="np-like" type="button" aria-label="Save to Liked Songs" data-icon="heart"></button>
+        </div>
+        <div class="np-seek">
+          <input type="range" id="np-slider" min="0" max="1000" step="1" value="0" aria-label="Seek" />
+          <div class="np-times"><span id="np-time">0:00</span><span id="np-duration">0:00</span></div>
+        </div>
+        <div class="np-controls">
+          <button class="icon-btn mode" id="np-shuffle" type="button" aria-label="Shuffle" aria-pressed="false" data-icon="shuffle"></button>
+          <button class="icon-btn big" id="np-prev" type="button" aria-label="Previous" data-icon="skip-back"></button>
+          <button class="play-btn huge" id="np-play" type="button" aria-label="Play" data-icon="play"></button>
+          <button class="icon-btn big" id="np-next" type="button" aria-label="Next" data-icon="skip-forward"></button>
+          <button class="icon-btn mode" id="np-repeat" type="button" aria-label="Repeat" aria-pressed="false" data-icon="repeat"></button>
+        </div>
+        <div class="np-foot">
+          <button class="icon-btn" id="np-queue" type="button" aria-label="Queue" data-icon="list-music"></button>
+        </div>
+      </div>
+    </section>
+
+    <div class="layer" id="layer"></div>
+
+    <input type="file" id="file-input" accept="audio/*,.mp3,.m4a,.flac,.ogg,.opus,.wav,.aac" multiple hidden />
+    <input type="file" id="folder-input" webkitdirectory multiple hidden />
+
+    <script src="check.js"></script>
+    <script src="capacitor.js"></script>
+    <script src="icons.js"></script>
+    <script src="tags.js"></script>
+    <script src="db.js"></script>
+    <script src="engine.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

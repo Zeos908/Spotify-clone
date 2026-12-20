@@ -1,0 +1,352 @@
+// Drives the phone UI in a phone-sized Chromium (touch, Pixel 7 screen): imports
+// MP3s, plays them, uses the queue, shuffle, playlists, search, editing and
+// deleting, then reloads and checks everything was kept.
+//
+// In a browser the app uses its web engine (IndexedDB + <audio>); on Android the
+// same UI talks to the native player instead (see test/android.e2e.js).
+//
+//   node test/ui.e2e.js
+//   CHROMIUM=/path/to/chrome SCREENSHOTS=some/folder node test/ui.e2e.js
+'use strict'
+const { chromium, devices } = require('playwright-core')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { serve } = require('./serve.js')
+const fx = require('../../desktop/test/fixtures.js')
+
+const WWW = path.join(__dirname, '..', 'www')
+const shots = process.env.SCREENSHOTS
+let step = 0
+let page
+const log = (msg) => console.log(`${String(++step).padStart(2)}. ${msg}`)
+
+async function shot(name) {
+  if (!shots) return
+  fs.mkdirSync(shots, { recursive: true })
+  await page.waitForTimeout(350) // let sheets finish sliding
+  await page.screenshot({ path: path.join(shots, `${name}.png`) })
+}
+
+const view = (name) => page.waitForSelector(`#main[data-view="${name}"]`)
+const state = () =>
+  page.evaluate(() => {
+    const o = window.__oto
+    const t = o.player.track
+    const title = (e) => o.lib.tracks.get(e.id)?.title
+    return {
+      current: t ? t.title : null,
+      wants: o.player.wants,
+      entries: o.player.entries.map(title),
+      index: o.player.index,
+      queued: o.player.entries.slice(o.player.index + 1).filter((e) => e.q).map(title),
+      shuffle: o.player.shuffle,
+      repeat: o.player.repeat,
+    }
+  })
+const rowTitles = () => page.$$eval('#main .rows .row .row-title', (els) => els.map((e) => e.textContent))
+const waitCurrent = (title) => page.waitForFunction((t) => window.__oto.player.track?.title === t, title)
+const waitPlaying = () => page.waitForFunction(() => window.__oto.player.playing === true)
+async function sheetItem(label) {
+  await page.locator('.sheet-wrap.open .sheet-item', { hasText: label }).first().click()
+}
+async function back() {
+  await page.evaluate(() => window.__oto.back())
+  await page.waitForTimeout(300)
+}
+
+async function main() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oto-mobile-'))
+  const files = fx.writeLibrary(path.join(tmp, 'music'), { extra: 40 })
+  const { server, url } = await serve(WWW)
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || undefined,
+    args: ['--autoplay-policy=no-user-gesture-required'],
+  })
+  const context = await browser.newContext({ ...devices['Pixel 7'], deviceScaleFactor: shots ? 2 : 1 })
+  page = await context.newPage()
+  page.setDefaultTimeout(15000)
+  page.on('pageerror', (err) => {
+    console.error('PAGE ERROR:', err)
+    process.exitCode = 1
+  })
+  page.on('console', (m) => m.type() === 'error' && console.error('console.error:', m.text()))
+
+  try {
+    await page.goto(url)
+    await page.waitForSelector('body.ready')
+
+    log('empty library shows how to add music')
+    await view('home')
+    await page.getByRole('heading', { name: 'Add your music' }).waitFor()
+    await shot('01-empty')
+
+    log('import six songs (tags, Shift_JIS, covers, untagged file name)')
+    let [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Add songs' }).first().click()])
+    await chooser.setFiles(files.map((f) => f.file))
+    await page.waitForFunction(() => window.__oto.lib.tracks.size === 6 && !window.__oto.imp.running, null, { timeout: 30000 })
+    await page.locator('.toast', { hasText: 'Added 6 songs' }).waitFor()
+    const tracks = await page.evaluate(() => [...window.__oto.lib.tracks.values()].map((t) => ({ title: t.title, artist: t.artist, album: t.album, track: t.track, year: t.year, cover: !!t.coverId })))
+    for (const f of files) {
+      const t = tracks.find((x) => x.title === f.expect.title)
+      assert.ok(t, `missing ${f.expect.title}`)
+      assert.equal(t.artist, f.expect.artist)
+      assert.equal(t.album, f.expect.album)
+      assert.equal(t.cover, f.expect.cover, `cover of ${t.title}`)
+    }
+    await page.locator('.tiles .tile').first().waitFor()
+    await shot('02-home')
+
+    log('importing the same files again adds nothing')
+    ;[chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-act="settings"]').then(() => sheetItem('Add songs'))])
+    await chooser.setFiles(files.slice(0, 3).map((f) => f.file))
+    await page.locator('.toast', { hasText: '3 already in your library' }).waitFor()
+    assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 6)
+
+    log('library: filters and sorting')
+    await page.click('.tab[data-tab="library"]')
+    await view('library')
+    await page.click('.chip[data-filter="albums"]')
+    assert.deepEqual(await page.$$eval('.lrow .lrow-title', (els) => els.map((e) => e.textContent).sort()), ['Lemon', 'THE BOOK', 'strobo', 'アイドル'].sort())
+    await page.click('.chip[data-filter="artists"]')
+    assert.equal(await page.locator('.lrow').count(), 4)
+    await page.click('.chip.clear')
+    await page.click('[data-act="lib-sort"]')
+    await page.getByText('Alphabetical').waitFor()
+    await shot('03-library')
+
+    log('play from All songs; mini player follows')
+    await page.click('.lrow[href="#/songs"]')
+    await view('songs')
+    const order = await rowTitles()
+    await page.locator('#main .row').nth(1).click()
+    await waitCurrent(order[1])
+    await waitPlaying()
+    assert.equal(await page.textContent('#mini-title'), order[1])
+    await page.waitForFunction(() => window.__oto.curPos() > 0.5)
+    await shot('04-songs-playing')
+
+    log('pause and resume from the mini player')
+    await page.click('#mini-play')
+    await page.waitForFunction(() => !window.__oto.player.playing)
+    assert.equal(await page.getAttribute('#mini-play', 'aria-label'), 'Play')
+    await page.click('#mini-play')
+    await waitPlaying()
+
+    log('full-screen player: next, previous, like')
+    await page.click('#mini-open')
+    await page.waitForSelector('#np.open')
+    assert.equal(await page.textContent('#np-title'), order[1])
+    assert.equal(await page.textContent('#np-context-name'), 'All songs')
+    await page.click('#np-next')
+    await waitCurrent(order[2])
+    await page.click('#np-prev')
+    await waitCurrent(order[1])
+    await page.click('#np-like')
+    await page.waitForFunction(() => window.__oto.lib.liked.size === 1)
+    assert.equal(await page.getAttribute('#np-like', 'aria-pressed'), 'true')
+    await shot('05-now-playing')
+
+    log('seek with the slider')
+    await page.$eval('#np-slider', (s) => {
+      s.value = '500'
+      s.dispatchEvent(new Event('input', { bubbles: true }))
+      s.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await page.waitForFunction(() => window.__oto.curPos() > 15)
+
+    log('shuffle keeps the current song and every other song')
+    await page.click('#np-shuffle')
+    let s = await state()
+    assert.equal(s.shuffle, true)
+    assert.equal(s.current, order[1])
+    assert.equal(s.index, 0)
+    assert.deepEqual([...s.entries].sort(), [...order].sort())
+    await page.click('#np-shuffle')
+    s = await state()
+    assert.deepEqual(s.entries, order)
+    assert.equal(s.index, 1)
+
+    log('repeat cycles off → all → one')
+    await page.click('#np-repeat')
+    assert.equal((await state()).repeat, 'all')
+    await page.click('#np-repeat')
+    assert.equal((await state()).repeat, 'one')
+    await page.click('#np-repeat')
+    assert.equal((await state()).repeat, 'off')
+
+    log('queue: play next, see it in the queue, it plays and then leaves the queue')
+    await page.click('#np-close')
+    await page.waitForSelector('#np', { state: 'hidden' })
+    const last = order[5]
+    await page.locator('#main .row').nth(5).locator('.row-more').click()
+    await sheetItem('Play next')
+    s = await state()
+    assert.deepEqual(s.queued, [last])
+    await page.click('#mini-open')
+    await page.click('#np-queue')
+    await page.locator('.queue-head', { hasText: 'Next in queue' }).waitFor()
+    await shot('06-queue')
+    await page.locator('.queue-list .row', { hasText: last }).first().waitFor()
+    await back()
+    await page.click('#np-next')
+    await waitCurrent(last)
+    await page.waitForFunction(() => window.__oto.player.entries.filter((e) => e.q).length === 1)
+    await page.click('#np-next')
+    await waitCurrent(order[2])
+    await page.waitForFunction(() => window.__oto.player.entries.every((e) => !e.q))
+    assert.deepEqual((await state()).entries, order)
+    await back()
+    await page.waitForSelector('#np', { state: 'hidden' })
+
+    log('long-press a song for its menu; make a playlist from it')
+    await page.locator('#main .row').nth(0).click({ button: 'right' })
+    await page.locator('.sheet-wrap.open .sheet-title', { hasText: order[0] }).waitFor()
+    await shot('07-song-menu')
+    await sheetItem('Add to playlist')
+    await sheetItem('New playlist')
+    await page.fill('.dialog input', 'Drive')
+    await page.click('.dialog button[type="submit"]')
+    await view('playlist')
+    assert.deepEqual(await rowTitles(), [order[0]])
+
+    log('add songs to the playlist from its page')
+    await page.click('[data-act="add-to-this"]')
+    await page.locator('.sheet-wrap.open .row.pick').first().waitFor()
+    await page.fill('.sheet-wrap.open input[type="search"]', 'yoasobi')
+    await page.waitForFunction(() => document.querySelectorAll('.sheet-wrap.open .row.pick').length === 3)
+    for (const t of ['群青', 'アイドル']) await page.locator('.sheet-wrap.open .row.pick', { hasText: t }).locator('.add-one').click()
+    await page.click('.sheet-wrap.open [data-done]')
+    await page.waitForFunction(() => document.querySelectorAll('#main .rows .row').length === 3)
+    assert.deepEqual(await rowTitles(), [order[0], '群青', 'アイドル'])
+
+    log('edit the playlist: drag to reorder, remove a song')
+    await page.click('[data-act="collection-menu"]')
+    await sheetItem('Edit playlist')
+    await page.waitForSelector('.rows.editing')
+    const grip = page.locator('#main .row').nth(2).locator('[data-grip]')
+    const box = await grip.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - i * 17)
+    await page.mouse.up()
+    await page.waitForFunction(() => document.querySelector('#main .row .row-title')?.textContent === 'アイドル')
+    assert.deepEqual(await rowTitles(), ['アイドル', order[0], '群青'])
+    await shot('08-edit-playlist')
+    await page.locator('#main .row', { hasText: '群青' }).locator('[data-act="remove-from-playlist"]').click()
+    await page.click('[data-act="done-editing"]')
+    assert.deepEqual(await rowTitles(), ['アイドル', order[0]])
+
+    log('play the playlist with the big button')
+    await page.click('[data-act="play-all"]')
+    await waitCurrent('アイドル')
+    assert.equal(await page.evaluate(() => window.__oto.player.ctx.kind), 'playlist')
+    await page.click('[data-act="play-all"]')
+    await page.waitForFunction(() => !window.__oto.player.wants)
+
+    log('search with hiragana finds katakana and kanji titles')
+    await page.click('.tab[data-tab="search"]')
+    await view('search')
+    await page.fill('#search-input', 'あいどる')
+    await page.locator('#search-results .row', { hasText: 'アイドル' }).waitFor()
+    await page.fill('#search-input', 'よるにかける')
+    await page.waitForFunction(() => document.querySelectorAll('#search-results .row').length === 0)
+    await page.fill('#search-input', '夜に')
+    await page.locator('#search-results .row', { hasText: '夜に駆ける' }).click()
+    await waitCurrent('夜に駆ける')
+    await page.fill('#search-input', 'yoasobi')
+    await page.locator('#search-results .lrow', { hasText: 'YOASOBI' }).first().waitFor()
+    await shot('09-search')
+
+    log('artist and album pages')
+    await page.locator('#search-results .lrow', { hasText: 'YOASOBI' }).first().click()
+    await view('artist')
+    assert.equal(await page.textContent('.hero-title'), 'YOASOBI')
+    assert.equal(await page.locator('#main .rows .row').count(), 3)
+    await page.locator('.card', { hasText: 'THE BOOK' }).click()
+    await view('album')
+    assert.deepEqual(await rowTitles(), ['夜に駆ける', '群青'])
+    assert.deepEqual(await page.$$eval('#main .row-num', (els) => els.map((e) => e.textContent)), ['2', '3'])
+    await shot('10-album')
+
+    log('back button walks back through pages, then to Home')
+    await back()
+    await view('artist')
+    await back()
+    await view('search')
+    await back()
+    await view('home')
+
+    log('edit song info')
+    await page.click('.tab[data-tab="library"]')
+    await page.click('.lrow[href="#/songs"]')
+    await view('songs')
+    await page.locator('#main .row', { hasText: 'Kataomoi' }).locator('.row-more').click()
+    await sheetItem('Edit song info')
+    await page.fill('.dialog [name="title"]', 'カタオモイ')
+    await page.fill('.dialog [name="album"]', 'Walpurgis')
+    await page.fill('.dialog [name="year"]', '2021')
+    await shot('11-edit-info')
+    await page.click('.dialog button[type="submit"]')
+    await page.locator('#main .row-title', { hasText: 'カタオモイ' }).waitFor()
+    assert.ok(await page.evaluate(() => [...window.__oto.lib.tracks.values()].some((t) => t.title === 'カタオモイ' && t.album === 'Walpurgis' && t.year === 2021)))
+
+    log('delete a song: it leaves the library, playlists and the queue')
+    await page.locator('#main .row').first().click()
+    await waitPlaying()
+    await page.locator('#main .row', { hasText: order[0] }).locator('.row-more').click()
+    await sheetItem('Delete from Oto')
+    await page.click('.dialog button[type="submit"]')
+    await page.waitForFunction(() => window.__oto.lib.tracks.size === 5)
+    s = await state()
+    assert.ok(!s.entries.includes(order[0]))
+    assert.deepEqual(await page.evaluate(() => window.__oto.lib.playlists[0].trackIds.length), 1)
+
+    log('reload: library, likes, playlists and the playing song are all kept')
+    const before = await state()
+    await page.evaluate(() => window.__oto.player.wants && document.querySelector('#mini-play').click())
+    await page.waitForTimeout(600) // session is saved shortly after a change
+    await page.reload()
+    await page.waitForSelector('body.ready')
+    assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 5)
+    assert.equal(await page.evaluate(() => window.__oto.lib.playlists.length), 1)
+    await page.waitForFunction(() => window.__oto.player.track)
+    s = await state()
+    assert.equal(s.current, before.current)
+    assert.deepEqual(s.entries, before.entries)
+    assert.equal(s.wants, false)
+    assert.equal(await page.textContent('#mini-title'), before.current)
+    await page.click('#mini-play')
+    await waitPlaying()
+
+    log('sheets and the player close with back; Home is the last stop')
+    await page.click('#mini-open')
+    await page.waitForSelector('#np.open')
+    await page.click('#np-more')
+    await page.waitForSelector('.sheet-wrap.open')
+    await back()
+    assert.equal(await page.locator('.sheet-wrap').count(), 0)
+    assert.ok(await page.isVisible('#np.open'))
+    await back()
+    await page.waitForSelector('#np', { state: 'hidden' })
+    await page.click('.tab[data-tab="library"]')
+    await back()
+    await view('home')
+    await shot('12-home-after')
+
+    console.log('\nAll phone UI checks passed.')
+  } catch (err) {
+    if (shots) await page.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => {})
+    throw err
+  } finally {
+    await browser.close()
+    server.close()
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+}
+
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

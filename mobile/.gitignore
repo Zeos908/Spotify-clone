@@ -1,0 +1,7 @@
+node_modules/
+# Copied in by scripts/sync-shared.js
+www/tags.js
+www/db.js
+www/icons.js
+www/capacitor.js
+test-results/

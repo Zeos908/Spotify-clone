@@ -1,0 +1,25 @@
+{
+  "name": "oto-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "Oto for Android, a music player for your own MP3s",
+  "scripts": {
+    "sync": "node scripts/sync-shared.js && cap sync android",
+    "test": "node test/ui.e2e.js",
+    "test:android": "node test/android.e2e.js",
+    "serve": "node scripts/sync-shared.js && node test/serve.js",
+    "apk": "npm run sync && cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.1.1",
+    "@capacitor/core": "9.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.1",
+    "playwright-core": "1.65.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
