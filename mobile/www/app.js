@@ -630,8 +630,10 @@
     if (!s || !s.ready) return
     const prevKey = player.entry ? player.entry.key : null
     const i = s.key ? player.entries.findIndex((e) => e.key === s.key) : -1
-    if (s.key && i < 0 && !player.pending) {
-      resync()
+    if (s.key && i < 0) {
+      // A song we don't know: either an update from before a command we just
+      // sent (ignore it), or the mirror drifted (ask the engine).
+      if (!player.pending) resync()
       return
     }
     player.index = s.key ? i : -1
