@@ -303,6 +303,29 @@ async function main() {
     assert.ok(!s.entries.includes(order[0]))
     assert.deepEqual(await page.evaluate(() => window.__oto.lib.playlists[0].trackIds.length), 1)
 
+    log('rename the playing song from the player menu')
+    const oldName = (await state()).current
+    const newName = `${oldName} (Live)`
+    await page.click('#mini-open')
+    await page.waitForSelector('#np.open')
+    await page.click('#np-more')
+    await sheetItem('Rename')
+    await page.waitForFunction((t) => {
+      const i = document.querySelector('.dialog [name="title"]')
+      return i && i.value === t && i.selectionStart === 0 && i.selectionEnd === t.length
+    }, oldName)
+    await page.fill('.dialog [name="title"]', '  ')
+    await page.click('.dialog button[type="submit"]')
+    assert.equal(await page.locator('.dialog-wrap.open').count(), 1, 'an empty name is refused')
+    await page.fill('.dialog [name="title"]', newName)
+    await shot('12-rename')
+    await page.click('.dialog button[type="submit"]')
+    await page.waitForFunction((t) => document.querySelector('#np-title').textContent === t && document.querySelector('#mini-title').textContent === t, newName)
+    await waitCurrent(newName)
+    await back()
+    await page.waitForSelector('#np:not(.open)')
+    await page.locator('#main .row-title', { hasText: newName }).waitFor()
+
     log('reload: library, likes, playlists and the playing song are all kept')
     const before = await state()
     await page.evaluate(() => window.__oto.player.wants && document.querySelector('#mini-play').click())
@@ -317,6 +340,7 @@ async function main() {
     assert.deepEqual(s.entries, before.entries)
     assert.equal(s.wants, false)
     assert.equal(await page.textContent('#mini-title'), before.current)
+    assert.equal(before.current, newName, 'the new name is kept')
     await page.click('#mini-play')
     await waitPlaying()
 
@@ -333,7 +357,7 @@ async function main() {
     await page.click('.tab[data-tab="library"]')
     await back()
     await view('home')
-    await shot('12-home-after')
+    await shot('13-home-after')
 
     console.log('\nAll phone UI checks passed.')
   } catch (err) {

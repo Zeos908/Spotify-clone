@@ -1742,6 +1742,7 @@
       }
     }
     items.push({ sep: true })
+    if (one) items.push({ label: 'Rename', icon: 'pencil', hint: 'F2', action: () => renameSong(one.id) })
     items.push({ label: ids.length > 1 ? `Edit info for ${ids.length} songs` : 'Edit info', icon: 'square-pen', action: () => editInfo(ids) })
     items.push({ label: ids.length > 1 ? `Delete ${ids.length} songs from Oto` : 'Delete from Oto', icon: 'trash', danger: true, action: () => confirmDelete(ids) })
     return items
@@ -1862,6 +1863,38 @@
         } catch (err) {
           storageError(err)
         }
+      },
+    })
+  }
+
+  function renameSong(id) {
+    const t = lib.tracks.get(id)
+    if (!t) return
+    dialog({
+      title: 'Rename song',
+      body: `<label class="field"><span>Name</span><input name="title" maxlength="300" value="${esc(t.title)}" autocomplete="off" spellcheck="false"></label>
+      <p class="dialog-note">This changes the name in Oto. Your original file isn’t changed.</p>`,
+      onOpen: (d) => d.querySelector('input').select(),
+      onOk: async (d) => {
+        const input = d.querySelector('input')
+        const title = input.value.trim()
+        if (!title) {
+          input.focus()
+          return false
+        }
+        if (title === t.title) return
+        const before = t.title
+        t.title = title
+        try {
+          await DB.putTrack(t)
+        } catch (err) {
+          t.title = before
+          storageError(err)
+          return false
+        }
+        changed()
+        renderAll()
+        toast(`Renamed to “${title}”`)
       },
     })
   }
@@ -2404,6 +2437,11 @@
       const first = list.findIndex((id) => sel.ids.has(id))
       if (first >= 0) playList(list, first, route.ctx)
       return
+    }
+    if (k === 'F2' && sel.ids.size) {
+      e.preventDefault()
+      const ids = selectedIds()
+      return ids.length === 1 ? renameSong(ids[0]) : editInfo(ids)
     }
     if ((k === 'Delete' || k === 'Backspace') && sel.ids.size) {
       e.preventDefault()

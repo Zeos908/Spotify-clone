@@ -38,8 +38,10 @@ your PC". Click **More info**, then **Run anyway**.
   - Media keys and the Windows media overlay.
   - Play, pause, next and previous buttons on the taskbar thumbnail.
   - Native window buttons.
+- **Rename a song:** right-click it → **Rename**, or select it and press F2.
 - **Edit info:** fix the title, artist, album, track number, year or cover for
-  one song or many at once. This only changes Oto's library, not your files.
+  one song or many at once. Renaming and editing only change Oto's library,
+  not your files.
 
 ### Keyboard shortcuts
 
@@ -54,6 +56,7 @@ your PC". Click **More info**, then **Run anyway**.
 | Ctrl+O / Ctrl+Shift+O | Add files / add a folder |
 | Ctrl+N | New playlist |
 | Ctrl+A, ↑ / ↓, Enter, Delete | Select songs, play them, remove them |
+| F2 | Rename the selected song |
 | Alt+← / Alt+→ | Back / forward |
 
 ## Development

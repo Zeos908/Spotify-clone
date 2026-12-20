@@ -43,8 +43,10 @@ new APK is signed with the same key (see *Release signing* below).
 - **Playlists:** create them from a song's menu (**Add to playlist → New
   playlist**) or Your Library → **+**. On a playlist, **⊕** adds songs and
   **⋮ → Edit playlist** lets you drag songs into a new order or remove them.
+- **Rename a song** from its menu (**⋮ → Rename**, or long-press it), including
+  from the full-screen player's **⋮**.
 - **Edit song info** (title, artist, album, track, year) from a song's menu.
-  This changes Oto's library only, not the original file.
+  Renaming and editing change Oto's library only, not the original file.
 - **Delete from Oto** removes a song and its copy. Your original files aren't touched.
 - The back button closes menus and the player, goes back a page, and from
   Home puts Oto in the background (music keeps playing).

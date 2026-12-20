@@ -1644,7 +1644,8 @@
         { icon: 'list-music', label: 'Add to queue', run: () => addToQueue([id]) },
         t.album ? { icon: 'disc-3', label: 'Go to album', run: () => goTo(albumHref(albumKey(t))) } : null,
         ...artists.slice(0, 3).map((n) => ({ icon: 'user', label: artists.length > 1 ? `Go to ${n}` : 'Go to artist', run: () => goTo(artistHref(artistKey(n))) })),
-        { icon: 'pencil', label: 'Edit song info', run: () => editInfo(id) },
+        { icon: 'pencil', label: 'Rename', run: () => renameSong(id) },
+        { icon: 'square-pen', label: 'Edit song info', run: () => editInfo(id) },
         { icon: 'info', label: 'Song details', run: () => songDetails(id) },
         { icon: 'trash', label: 'Delete from Oto', danger: true, run: () => confirmDelete([id]) },
       ],
@@ -1743,7 +1744,7 @@
   function about() {
     dialog({
       title: 'Oto',
-      body: `<p class="dialog-text">Version 1.0.0. A music player for your own files. Songs you add are copied into Oto and never leave your phone.</p><p class="dialog-text dim">Icons from Lucide (ISC license).</p>`,
+      body: `<p class="dialog-text">Version 1.1.0. A music player for your own files. Songs you add are copied into Oto and never leave your phone.</p><p class="dialog-text dim">Icons from Lucide (ISC license).</p>`,
       ok: 'Close',
       cancel: false,
       onOk: () => true,
@@ -1888,14 +1889,56 @@
           storageError(err)
           return false
         }
-        changed()
-        refreshQueueInfo([t.id])
-        delete $('#mini').dataset.id
-        updatePlayer()
-        renderMain(true)
+        trackEdited(t)
         toast('Saved')
       },
     })
+  }
+
+  function renameSong(id) {
+    const t = lib.tracks.get(id)
+    if (!t) return
+    dialog({
+      title: 'Rename song',
+      body: `<input class="text-input" name="title" maxlength="300" value="${esc(t.title)}" aria-label="Song name" autocomplete="off">
+        <p class="dialog-note">This changes the name in Oto. Your original file isn’t changed.</p>`,
+      onOpen: (el) => {
+        const i = el.querySelector('input')
+        setTimeout(() => {
+          i.focus()
+          i.select()
+        }, 80)
+      },
+      onOk: async (el) => {
+        const input = el.querySelector('input')
+        const title = input.value.trim()
+        if (!title) {
+          input.focus()
+          return false
+        }
+        if (title === t.title) return
+        const before = t.title
+        t.title = title
+        try {
+          await DB.putTrack(t)
+        } catch (err) {
+          t.title = before
+          storageError(err)
+          return false
+        }
+        trackEdited(t)
+        toast(`Renamed to “${title}”`)
+      },
+    })
+  }
+
+  /** Redraw everything that shows a song after its info changed. */
+  function trackEdited(t) {
+    changed()
+    refreshQueueInfo([t.id])
+    delete $('#mini').dataset.id
+    updatePlayer()
+    renderMain(true)
   }
 
   /** Full-screen picker for adding songs to a playlist. */
