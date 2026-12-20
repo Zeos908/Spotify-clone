@@ -61,6 +61,11 @@ public class OtoPlugin extends Plugin {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(2);
+    /** Measures one song at a time, at low priority, so it never gets in the way of playback. */
+    private final ExecutorService measurer = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        r.run();
+    }, "oto-loudness"));
     private final List<Runnable> waiting = new ArrayList<>();
     private ListenableFuture<MediaController> controllerFuture;
     private MediaController controller;
@@ -113,6 +118,7 @@ public class OtoPlugin extends Plugin {
         if (controllerFuture != null) MediaController.releaseFuture(controllerFuture);
         controller = null;
         io.shutdown();
+        measurer.shutdownNow();
     }
 
     // ------------------------------------------------------------------ events to the page
@@ -220,10 +226,13 @@ public class OtoPlugin extends Plugin {
                 File a = libraryFile(art);
                 if (a.exists()) meta.setArtworkUri(Uri.fromFile(a));
             }
+            File file = libraryFile(it.getString("path"));
+            double lufs = it.optDouble("lufs", Double.NaN);
+            if (!Double.isNaN(lufs)) LevelerState.setLoudness(file.getAbsolutePath(), lufs);
             list.add(
                 new MediaItem.Builder()
                     .setMediaId(it.getString("key"))
-                    .setUri(Uri.fromFile(libraryFile(it.getString("path"))))
+                    .setUri(Uri.fromFile(file))
                     .setMediaMetadata(meta.build())
                     .build()
             );
@@ -712,9 +721,33 @@ public class OtoPlugin extends Plugin {
             call.getDouble("ratio", d.ratio),
             call.getDouble("attack", d.attack),
             call.getDouble("release", d.release),
-            call.getDouble("boost", d.boost));
+            call.getDouble("boost", d.boost),
+            call.getDouble("match", d.match),
+            call.getDouble("target", d.target));
         LevelerState.save(getContext(), s);
         call.resolve(levelerState());
+    }
+
+    /**
+     * Measures a song file's loudness for "Between songs": { lufs } (null if it's silent).
+     * Decoding a whole song takes a moment, so this runs on its own background thread.
+     */
+    @PluginMethod
+    public void measureLoudness(PluginCall call) {
+        String path = call.getString("path", "");
+        measurer.execute(() -> {
+            try {
+                File file = libraryFile(path);
+                double lufs = SongLoudness.measure(file);
+                if (!Double.isNaN(lufs)) lufs = Math.round(lufs * 100) / 100.0; // as the app stores it
+                LevelerState.setLoudness(file.getAbsolutePath(), lufs);
+                JSObject o = new JSObject();
+                o.put("lufs", Double.isNaN(lufs) ? JSONObject.NULL : lufs);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Couldn't measure this song" : e.getMessage());
+            }
+        });
     }
 
     /** The settings in use and the latest readings, for the meter in Settings. */
@@ -733,8 +766,11 @@ public class OtoPlugin extends Plugin {
         settings.put("attack", s.attack);
         settings.put("release", s.release);
         settings.put("boost", s.boost);
+        settings.put("match", s.match);
+        settings.put("target", s.target);
         JSObject stats = new JSObject();
         stats.put("reduction", LevelerState.reduction);
+        stats.put("song", LevelerState.song);
         stats.put("inLevel", LevelerState.inLevel);
         stats.put("outLevel", LevelerState.outLevel);
         stats.put("frames", LevelerState.frames);

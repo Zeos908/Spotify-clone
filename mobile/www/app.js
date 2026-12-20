@@ -372,6 +372,7 @@
     Object.assign(imp, { queue: [], total: 0, done: 0, added: 0, dupes: 0, failed: 0, running: false })
     renderImport()
     renderMain(true)
+    measureSongs()
     if (stop) {
       toast(`Your phone is out of space. Added ${plural(added, 'song')}; ${plural(extra + failed, 'file')} weren’t added.`, { ms: 8000 })
       return
@@ -573,7 +574,7 @@
   }
   function itemFor(e) {
     const t = lib.tracks.get(e.id)
-    return { key: e.key, path: t.path || t.id, title: t.title || '', artist: t.artist || '', album: t.album || '', art: t.art || '' }
+    return { key: e.key, path: t.path || t.id, title: t.title || '', artist: t.artist || '', album: t.album || '', art: t.art || '', lufs: typeof t.lufs === 'number' ? t.lufs : null }
   }
   const curPos = () => {
     const p = player.playing ? player.position + (performance.now() - player.at) / 1000 : player.position
@@ -1755,6 +1756,56 @@
     store('oto:leveler', lev.settings)
     sendLeveler()
     updateLeveler()
+    measureSongs()
+  }
+
+  // Between songs: each song's overall loudness is measured once, in the background,
+  // and kept with the song. The engine looks it up as each song starts.
+  const meas = { running: false }
+  const wantMeasuring = () => lib.ready && lev.settings.on && lev.settings.match > 0
+  /** Measures the songs that haven't been, one at a time: the playing song and the queue first. */
+  function measureSongs() {
+    if (meas.running || !wantMeasuring()) return
+    meas.running = true
+    ;(async () => {
+      try {
+        for (let t; wantMeasuring() && (t = nextToMeasure()); ) {
+          let lufs = null
+          try {
+            lufs = (await engine.measureLoudness({ path: t.path || t.id })).lufs
+          } catch (err) {
+            console.warn('Couldn’t measure', t.title, err)
+          }
+          if (lib.tracks.get(t.id) !== t) continue // deleted meanwhile
+          t.lufs = typeof lufs === 'number' ? Math.round(lufs * 100) / 100 : null
+          await DB.putTrack(t).catch(() => {})
+          updateLevelerSongs()
+        }
+      } finally {
+        meas.running = false
+        updateLevelerSongs()
+      }
+    })()
+  }
+  function nextToMeasure() {
+    for (let i = Math.max(player.index, 0); i < player.entries.length; i++) {
+      const t = lib.tracks.get(player.entries[i].id)
+      if (t && t.lufs === undefined) return t
+    }
+    for (const t of lib.tracks.values()) if (t.lufs === undefined) return t
+    return null
+  }
+  function updateLevelerSongs() {
+    const el = $('#lev-songs')
+    if (!el) return
+    let measured = 0
+    for (const t of lib.tracks.values()) if (t.lufs !== undefined) measured++
+    const info = { measured, total: lib.tracks.size }
+    const t = player.track
+    if (t) info.song = t.lufs
+    const text = LV.describeSongs(lev.settings, info)
+    if (el.textContent !== text) el.textContent = text
+    el.hidden = !text
   }
 
   const levPct = (key, v) => {
@@ -1770,18 +1821,20 @@
         .join('')}</div>`
     const st = LV.strengthOf(s)
     const rs = LV.responseOf(s)
+    const bt = LV.betweenOf(s)
     const el = htmlToNode(`<div class="sheet-wrap" role="dialog" aria-modal="true" aria-label="Even out volume">
       <div class="backdrop"></div>
       <div class="sheet full lev-sheet">
         <div class="sheet-grab"><div class="grip"></div><div class="sheet-heading">Even out volume</div></div>
         <div class="lev-scroll${s.on ? '' : ' off'}" id="leveler">
-          <p class="lev-intro">Brings the quiet and loud parts of songs closer together. You’ll still hear the difference between them, just less of it.</p>
+          <p class="lev-intro">Brings the quiet and loud parts of a song closer together, and quiet and loud songs too. You’ll still hear the difference, just less of it.</p>
           <button type="button" class="master-row${s.on ? ' on' : ''}" role="switch" aria-checked="${s.on}" data-lev-toggle>
             <span class="master-label">Use Even out volume</span><span class="switch${s.on ? ' on' : ''}"><span class="switch-knob"></span></span>
           </button>
           <div class="set-body">
             <div class="set-field"><div class="set-label">Strength</div>${seg('strength', 'Strength', LV.STRENGTHS, st)}<p class="set-hint" data-hint="strength">${LV.HINTS.strength[st]}</p></div>
             <div class="set-field"><div class="set-label">Response</div>${seg('response', 'Response', LV.RESPONSES, rs)}<p class="set-hint" data-hint="response">${LV.HINTS.response[rs]}</p></div>
+            <div class="set-field"><div class="set-label">Between songs</div>${seg('between', 'Between songs', LV.BETWEEN, bt)}<p class="set-hint" data-hint="between">${LV.HINTS.between[bt]}</p><p class="set-hint set-status" id="lev-songs" aria-live="polite" hidden></p></div>
             <div class="set-field"><div class="set-label">Right now</div>
               <div class="lev-meter" aria-hidden="true"><div class="lev-meter-down" id="lev-down"></div><div class="lev-meter-mid"></div><div class="lev-meter-up" id="lev-up"></div></div>
               <div class="lev-meter-scale" aria-hidden="true"><span>Turned down</span><span>Turned up</span></div>
@@ -1794,7 +1847,7 @@
                 return `<label class="range-field"><span class="range-top"><span class="set-label">${f.label}</span><output data-out="${f.key}">${esc(f.fmt(s[f.key]))}</output></span>
                   <input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${s[f.key]}" data-lev-field="${f.key}" style="--pct: ${levPct(f.key, s[f.key])}"><span class="set-hint">${esc(f.hint)}</span></label>`
               }).join('')}
-              <button type="button" class="pill-btn reset-btn" data-lev-reset>${icon('rotate-ccw')}<span>Back to Medium and Balanced</span></button>
+              <button type="button" class="pill-btn reset-btn" data-lev-reset>${icon('rotate-ccw')}<span>Back to the default settings</span></button>
             </details>
           </div>
         </div>
@@ -1809,11 +1862,15 @@
     el.querySelector('.backdrop').addEventListener('click', close)
     const body = el.querySelector('#leveler')
     body.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-lev-toggle],[data-lev-strength],[data-lev-response],[data-lev-reset]')
+      const b = e.target.closest('[data-lev-toggle],[data-lev-strength],[data-lev-response],[data-lev-between],[data-lev-reset]')
       if (!b) return
       if (b.matches('[data-lev-toggle]')) setLeveler({ on: !lev.settings.on })
       else if (b.dataset.levStrength) setLeveler(LV.STRENGTHS[b.dataset.levStrength])
       else if (b.dataset.levResponse) setLeveler(LV.RESPONSES[b.dataset.levResponse])
+      else if (b.dataset.levBetween) {
+        const match = LV.BETWEEN[b.dataset.levBetween].match
+        setLeveler(match ? { match, target: LV.DEFAULTS.target } : { match })
+      }
       else setLeveler({ ...LV.DEFAULTS, on: lev.settings.on })
     })
     body.addEventListener('input', (e) => {
@@ -1828,6 +1885,7 @@
     hydrate(el)
     lev.stats = null
     updateLevelerMeter()
+    updateLevelerSongs()
     const poll = async () => {
       try {
         const r = await engine.getLeveler()
@@ -1837,6 +1895,7 @@
         lev.stats = null
       }
       updateLevelerMeter()
+      updateLevelerSongs()
     }
     lev.timer = setInterval(poll, 250)
     poll()
@@ -1854,14 +1913,15 @@
     sw.setAttribute('aria-checked', String(s.on))
     const st = LV.strengthOf(s)
     const rs = LV.responseOf(s)
-    for (const [group, cur] of [['strength', st], ['response', rs]])
+    const bt = LV.betweenOf(s)
+    const groups = { strength: st, response: rs, between: bt }
+    for (const [group, cur] of Object.entries(groups))
       for (const b of body.querySelectorAll(`[data-lev-${group}]`)) {
         const on = b.getAttribute(`data-lev-${group}`) === cur
         b.classList.toggle('on', on)
         b.setAttribute('aria-checked', String(on))
       }
-    body.querySelector('[data-hint="strength"]').textContent = LV.HINTS.strength[st]
-    body.querySelector('[data-hint="response"]').textContent = LV.HINTS.response[rs]
+    for (const [group, cur] of Object.entries(groups)) body.querySelector(`[data-hint="${group}"]`).textContent = LV.HINTS[group][cur]
     for (const f of LV.FIELDS) {
       const input = body.querySelector(`[data-lev-field="${f.key}"]`)
       if (Number(input.value) !== s[f.key]) input.value = s[f.key]
@@ -1869,6 +1929,7 @@
       body.querySelector(`[data-out="${f.key}"]`).textContent = f.fmt(s[f.key])
     }
     updateLevelerMeter()
+    updateLevelerSongs()
   }
 
   function updateLevelerMeter() {
@@ -1884,7 +1945,7 @@
   function about() {
     dialog({
       title: 'Oto',
-      body: `<p class="dialog-text">Version 1.2.0. A music player for your own files. Songs you add are copied into Oto and never leave your phone.</p><p class="dialog-text dim">Icons from Lucide (ISC license).</p>`,
+      body: `<p class="dialog-text">Version 1.3.0. A music player for your own files. Songs you add are copied into Oto and never leave your phone.</p><p class="dialog-text dim">Icons from Lucide (ISC license).</p>`,
       ok: 'Close',
       cancel: false,
       onOk: () => true,
@@ -2484,6 +2545,7 @@
     }
     if (lev.settings.on) sendLeveler()
     lib.ready = true
+    measureSongs()
     changed()
     if (!ROOTS.includes(parseRoute().name) || !history.state) history.replaceState({ tab: 'home', scroll: 0 }, '', '#/home')
     renderMain()

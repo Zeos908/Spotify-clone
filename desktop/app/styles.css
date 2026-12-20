@@ -1803,6 +1803,10 @@ body:not(.is-playing) .row.playing .row-play .icon,
   font-size: 13px;
   min-height: 18px;
 }
+.set-status {
+  margin-top: 4px;
+  color: var(--text);
+}
 
 .switch {
   flex: none;

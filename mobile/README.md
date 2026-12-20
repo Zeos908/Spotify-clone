@@ -49,12 +49,16 @@ new APK is signed with the same key (see *Release signing* below).
   Renaming and editing change Oto's library only, not the original file.
 - **Delete from Oto** removes a song and its copy. Your original files aren't touched.
 - **Even out volume** (Home → **⚙** → **Even out volume**) brings the quiet and
-  loud parts of songs closer together. Loud parts still sound louder, just by
-  less. It has its own settings:
+  loud parts of songs closer together, and quiet and loud songs too. Loud parts
+  still sound louder, just by less. It has its own settings:
   - **Strength:** Gentle, Medium or Strong.
   - **Response:** Smooth, Balanced or Quick.
+  - **Between songs:** Off, Closer (the default) or Same level. Each song's
+    loudness is measured once, in the background, and quiet songs are turned
+    up and loud ones down before they play.
   - A **Right now** meter.
-  - **Advanced** sliders (threshold, ratio, attack, release, boost) with a reset.
+  - **Advanced** sliders (threshold, ratio, attack, release, boost, between
+    songs, song level) with a reset.
 
   It works in the background too, and it is off until you turn it on.
 - The back button closes menus and the player, goes back a page, and from
@@ -83,6 +87,9 @@ deletes its copies of your songs and your playlists.
     `Leveler` is a Java copy of `leveler.js`, and a unit test checks that it
     gives the same output. `LevelerState` keeps the settings on the phone.
     That way they also apply when playback starts from a Bluetooth button.
+  - `SongLoudness` decodes a song with `MediaCodec` and measures it with
+    `LoudnessMeter` (a Java copy of the one in `leveler.js`). The player picks
+    up each song's loudness the moment that song's sound starts.
 - Song files are stored in the app's private `files/music` folder; song info,
   covers, likes and playlists are in IndexedDB.
 
@@ -106,7 +113,8 @@ a phone-sized window).
   phone-sized Chromium (set `CHROMIUM` to a Chrome/Chromium binary). It imports
   songs, plays them, uses the queue, shuffle and repeat, makes and edits a
   playlist, searches, edits and deletes songs, and uses Even out volume on a
-  test tone (`desktop/test/loud-and-quiet.mp3`). Then it checks everything is
+  test tone and a quiet song (`desktop/test/loud-and-quiet.mp3`,
+  `desktop/test/quiet-song.mp3`). Then it checks everything is
   kept after a reload.
 - `cd android && ./gradlew testDebugUnitTest` unit-tests the native Even out
   volume code.

@@ -18,6 +18,7 @@ const fx = require('../../desktop/test/fixtures.js')
 
 const WWW = path.join(__dirname, '..', 'www')
 const TONE = path.join(__dirname, '..', '..', 'desktop', 'test', 'loud-and-quiet.mp3')
+const QUIET_SONG = path.join(__dirname, '..', '..', 'desktop', 'test', 'quiet-song.mp3')
 const shots = process.env.SCREENSHOTS
 let step = 0
 let page
@@ -320,6 +321,12 @@ async function main() {
     await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.on))
     assert.equal(await page.getAttribute('[data-lev-toggle]', 'aria-checked'), 'true')
     assert.equal(await page.textContent('#lev-now'), 'Play a song to see it at work.')
+    // Turning it on measures each song's loudness in the background ("Between songs").
+    const lufsOf = (title) => page.evaluate((t) => [...window.__oto.lib.tracks.values()].find((x) => x.title === t)?.lufs, title)
+    await page.waitForFunction(() => [...window.__oto.lib.tracks.values()].every((t) => t.lufs !== undefined), null, { timeout: 30000 })
+    assert.ok(Math.abs((await lufsOf('Loud and quiet')) + 6.55) < 0.3, 'the tone measures about −6.6 LUFS, like ffmpeg says')
+    // A song is loaded (paused), so the status talks about it; the silent test songs can't be measured.
+    await page.waitForFunction(() => document.querySelector('#lev-songs').textContent === 'This song couldn’t be measured, so it plays at its own volume.')
     await back()
     await page.click('.tab[data-tab="library"]')
     await page.click('.lrow[href="#/songs"]')
@@ -330,19 +337,19 @@ async function main() {
     // The tone is 3 s at −8.5 dB, then 3 s at −32.6 dB (24 dB quieter), twice.
     // Right after a song change the position can briefly still be the old song's,
     // so the loud reading also waits until the loud part is actually heard.
-    const reading = async (from, to, atLeast = -100) => {
+    const reading = async (from, to, atLeast = -100, title = 'Loud and quiet') => {
       for (const end = Date.now() + 20000; Date.now() < end; await page.waitForTimeout(50)) {
-        const r = await page.evaluate(async ([a, b, min]) => {
+        const r = await page.evaluate(async ([a, b, min, title]) => {
           const o = window.__oto
           const q = await o.engine.getQueue()
           const e = o.player.entries.find((x) => x.key === q.key)
-          if (!e || o.lib.tracks.get(e.id)?.title !== 'Loud and quiet' || !q.playing) return null
+          if (!e || o.lib.tracks.get(e.id)?.title !== title || !q.playing) return null
           const { stats } = await o.engine.getLeveler()
           return q.position > a && q.position < b && stats.age >= 0 && stats.inLevel > min ? stats : null
-        }, [from, to, atLeast])
+        }, [from, to, atLeast, title])
         if (r) return r
       }
-      throw new Error(`no reading between ${from} and ${to} s`)
+      throw new Error(`no reading of ${title} between ${from} and ${to} s`)
     }
     const loud = await reading(1.8, 2.8, -20)
     const quiet = await reading(4.8, 5.8)
@@ -353,7 +360,9 @@ async function main() {
     assert.ok(outGap < inGap - 5, 'loud and quiet parts are closer together')
     assert.ok(outGap > 6, 'but you can still tell them apart')
     assert.ok(loud.reduction > 4 && quiet.reduction < 1)
-    assert.ok(Math.abs(quiet.outLevel - quiet.inLevel - 5) < 1, 'quiet parts get the Medium boost of 5 dB')
+    // Between songs is on too (Closer): the tone is a loud song, so all of it is turned down 2.2 dB first.
+    assert.ok(Math.abs(loud.song + 2.22) < 0.3 && Math.abs(quiet.song + 2.22) < 0.3, `the loud song is turned down (${loud.song})`)
+    assert.ok(Math.abs(quiet.outLevel - quiet.inLevel - quiet.song - 5) < 1, 'quiet parts get the Medium boost of 5 dB')
 
     await page.click('.tab[data-tab="home"]')
     await view('home')
@@ -378,6 +387,47 @@ async function main() {
     await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.ratio === 2.2 && r.settings.attack === 15 && r.settings.on))
     assert.equal(await page.getAttribute('[data-lev-strength="medium"]', 'aria-checked'), 'true')
     assert.equal(await page.getAttribute('[data-lev-response="balanced"]', 'aria-checked'), 'true')
+    await back()
+    assert.equal(await page.locator('.sheet-wrap').count(), 0)
+
+    log('even out volume between songs: a quiet song is turned up, a loud one down')
+    ;[chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-act="settings"]').then(() => sheetItem('Add songs'))])
+    await chooser.setFiles([QUIET_SONG])
+    await page.waitForFunction(() => window.__oto.lib.tracks.size === 7 && !window.__oto.imp.running, null, { timeout: 30000 })
+    await page.waitForFunction(() => [...window.__oto.lib.tracks.values()].every((t) => t.lufs !== undefined), null, { timeout: 30000 })
+    assert.ok(Math.abs((await lufsOf('Quiet song')) + 28.13) < 0.3, 'the quiet song measures about −28.1 LUFS, like ffmpeg says')
+    await page.click('.tab[data-tab="library"]')
+    await page.click('.lrow[href="#/songs"]')
+    await view('songs')
+    await page.locator('#main .row', { hasText: 'Quiet song' }).click()
+    await waitCurrent('Quiet song')
+    await waitPlaying()
+    const soft = await reading(3, 6, -40, 'Quiet song')
+    const gapBefore = loud.inLevel - soft.inLevel
+    const gapAfter = loud.outLevel - soft.outLevel
+    console.log(`    ${gapBefore.toFixed(1)} dB apart before, ${gapAfter.toFixed(1)} dB after (quiet song turned up ${soft.song.toFixed(1)} dB, loud one ${loud.song.toFixed(1)} dB)`)
+    assert.ok(Math.abs(soft.song - 8.57) < 0.3, `the quiet song is turned up about 8.6 dB (${soft.song})`)
+    assert.ok(gapAfter < gapBefore - 10, 'the quiet song is a lot closer to the loud one')
+    assert.ok(gapAfter > 2, 'but it is still a bit quieter')
+    await page.click('.tab[data-tab="home"]')
+    await view('home')
+    await page.click('[data-act="settings"]')
+    await sheetItem('Even out volume')
+    await page.waitForSelector('.sheet-wrap.open #leveler')
+    assert.equal(await page.getAttribute('[data-lev-between="closer"]', 'aria-checked'), 'true', 'Closer is the default')
+    await page.waitForFunction(() => document.querySelector('#lev-songs').textContent === 'This song: turned up by 8.6 dB.')
+    const songGain = (want) => page.waitForFunction((w) => window.__oto.engine.getLeveler().then((r) => r.stats.age >= 0 && Math.abs(r.stats.song - w) < 0.3), want, { timeout: 10000 })
+    await page.click('[data-lev-between="same"]')
+    await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.match === 1))
+    await songGain(10)
+    await page.waitForFunction(() => document.querySelector('#lev-songs').textContent === 'This song: turned up by 10.0 dB.')
+    assert.match(await page.textContent('[data-hint="between"]'), /same volume/)
+    await shot('12b-between-songs')
+    await page.click('[data-lev-between="off"]')
+    await songGain(0)
+    assert.equal(await page.isHidden('#lev-songs'), true, 'no song status when Between songs is off')
+    await page.click('[data-lev-between="closer"]')
+    await songGain(8.57)
     await back()
     assert.equal(await page.locator('.sheet-wrap').count(), 0)
 
@@ -410,8 +460,9 @@ async function main() {
     await page.waitForTimeout(600) // session is saved shortly after a change
     await page.reload()
     await page.waitForSelector('body.ready')
-    assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 6)
+    assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 7)
     assert.equal(await page.evaluate(() => window.__oto.leveler.settings.on), true, 'Even out volume is still on')
+    assert.ok(Math.abs((await lufsOf(newName)) + 28.13) < 0.3, 'measured loudness is kept, through the rename too')
     await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.on && r.settings.ratio === 2.2))
     assert.equal(await page.evaluate(() => window.__oto.lib.playlists.length), 1)
     await page.waitForFunction(() => window.__oto.player.track)

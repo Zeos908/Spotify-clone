@@ -16,11 +16,13 @@
  *   pick({ folder })         -> picked files
  *   importOne(file, id)      -> { key, size, duration, head, tail, name, type, path?, audio? }
  *   discard(result) / deleteFiles(paths) / saveCover(id, blob) / minimize()
- *   setLeveler(settings) / getLeveler() -> { settings, stats: { reduction, inLevel, outLevel, frames, age } }
+ *   setLeveler(settings) / getLeveler() -> { settings, stats: { reduction, song, inLevel, outLevel, frames, age } }
  *                            "Even out volume" (see leveler.js); age is ms since the last
  *                            stats update, or -1 when nothing has been processed yet
+ *   measureLoudness({ path }) -> { lufs }   a song's overall loudness for "Between songs"
+ *                            (null if silent); the engine also remembers it for that file
  *
- * Queue items are { key, path, title, artist, album, art }. `key` is unique per
+ * Queue items are { key, path, title, artist, album, art, lufs }. `key` is unique per
  * queue entry; `path` is a file path (Android) or the track id (browser).
  */
 'use strict'
@@ -128,6 +130,7 @@
       minimize: () => Oto.minimize(),
       setLeveler: (settings) => Oto.setLeveler(settings),
       getLeveler: () => Oto.getLeveler(),
+      measureLoudness: ({ path }) => Oto.measureLoudness({ path }),
     }
   }
 
@@ -185,6 +188,7 @@
         return
       }
       url = URL.createObjectURL(blob)
+      levSong()
       audio.src = url
       if (playWhenReady) audio.play().catch(() => {})
       emitState()
@@ -436,20 +440,46 @@
       minimize: () => Promise.resolve(),
       setLeveler(settings) {
         lev.settings = OtoLeveler.sanitize(settings)
-        if (lev.graph) lev.graph.node.port.postMessage(lev.settings)
+        if (lev.graph) lev.graph.node.port.postMessage({ settings: lev.settings })
         else if (lev.settings.on) startLeveler()
         return api.getLeveler()
+      },
+      async measureLoudness({ path }) {
+        const blob = await DB.audio(path)
+        if (!blob) throw new Error('MISSING')
+        lev.decoder ||= new OfflineAudioContext(1, 1, 44100)
+        const buf = await lev.decoder.decodeAudioData(await blob.arrayBuffer())
+        const meter = new OtoLeveler.LoudnessMeter(buf.sampleRate, buf.numberOfChannels)
+        const channels = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c))
+        const piece = buf.sampleRate * 5
+        for (let i = 0; i < buf.length; i += piece) {
+          meter.push(channels, Math.min(piece, buf.length - i), i)
+          await new Promise((r) => setTimeout(r, 0))
+        }
+        const { lufs } = meter.result()
+        const rounded = typeof lufs === 'number' ? Math.round(lufs * 100) / 100 : null
+        lev.loudness.set(path, rounded)
+        if (current() && current().path === path) levSong()
+        return { lufs: rounded }
       },
       getLeveler: () =>
         Promise.resolve({
           settings: { ...lev.settings },
-          stats: lev.stats ? { ...lev.stats, age: Math.round(performance.now() - lev.at) } : { reduction: 0, inLevel: -100, outLevel: -100, frames: 0, age: -1 },
+          stats: lev.stats ? { ...lev.stats, age: Math.round(performance.now() - lev.at) } : { reduction: 0, song: 0, inLevel: -100, outLevel: -100, frames: 0, age: -1 },
         }),
     }
 
     // Even out volume: the element plays through an AudioWorklet running leveler.js
     // (the same code as the desktop app). Built the first time it's turned on.
-    const lev = { settings: OtoLeveler.sanitize(OtoLeveler.DEFAULTS), graph: null, starting: null, stats: null, at: 0 }
+    const lev = { settings: OtoLeveler.sanitize(OtoLeveler.DEFAULTS), graph: null, starting: null, stats: null, at: 0, loudness: new Map(), decoder: null }
+    /** The loudness of the song about to play, for "Between songs". */
+    const songLufs = () => {
+      const item = current()
+      if (!item) return null
+      const v = lev.loudness.has(item.path) ? lev.loudness.get(item.path) : item.lufs
+      return typeof v === 'number' ? v : null
+    }
+    const levSong = () => lev.graph && lev.graph.node.port.postMessage({ song: songLufs() })
     function startLeveler() {
       if (!lev.starting)
         lev.starting = (async () => {
@@ -462,7 +492,7 @@
             lev.stats = stats
             lev.at = performance.now()
           }
-          node.port.postMessage(lev.settings)
+          node.port.postMessage({ settings: lev.settings, song: songLufs() })
           ctx.createMediaElementSource(audio).connect(node).connect(ctx.destination)
           lev.graph = { ctx, node }
           if (audio.paused) ctx.suspend()

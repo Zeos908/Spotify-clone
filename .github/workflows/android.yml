@@ -4,11 +4,11 @@ on:
   push:
     branches: [main]
     # The phone app shares the tag reader, database, icons and leveler with desktop/app.
-    paths: ['mobile/**', 'desktop/app/**', 'desktop/test/fixtures.js', 'desktop/test/loud-and-quiet.mp3', '.github/workflows/android.yml']
+    paths: ['mobile/**', 'desktop/app/**', 'desktop/test/fixtures.js', 'desktop/test/loud-and-quiet.mp3', 'desktop/test/quiet-song.mp3', '.github/workflows/android.yml']
     # Pushing a tag like android-v1.0.0 also publishes a release with the APK.
     tags: ['android-v*']
   pull_request:
-    paths: ['mobile/**', 'desktop/app/**', 'desktop/test/fixtures.js', 'desktop/test/loud-and-quiet.mp3', '.github/workflows/android.yml']
+    paths: ['mobile/**', 'desktop/app/**', 'desktop/test/fixtures.js', 'desktop/test/loud-and-quiet.mp3', 'desktop/test/quiet-song.mp3', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:

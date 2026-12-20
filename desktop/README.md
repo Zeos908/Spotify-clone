@@ -43,17 +43,23 @@ your PC". Click **More info**, then **Run anyway**.
   one song or many at once. Renaming and editing only change Oto's library,
   not your files.
 - **Even out volume:** brings the quiet and loud parts of songs closer together,
-  so you don't have to keep reaching for the volume. Loud parts still sound
-  louder, just by less. Turn it on with the sound-wave button next to the
+  and quiet and loud songs too, so you don't have to keep reaching for the
+  volume. Loud parts still sound louder, just by less. Turn it on with the sound-wave button next to the
   queue button. Right-click that button, or use the **⚙** button at the top,
   for its settings:
   - **Strength:** Gentle, Medium or Strong. This sets how close together the
     parts end up.
   - **Response:** Smooth, Balanced or Quick. This sets how fast it reacts when
     a song gets louder or quieter.
+  - **Between songs:** Off, Closer or Same level. Oto measures how loud each
+    song is overall (once, in the background, when it's first needed) and turns
+    quiet songs up and loud songs down before playing them. Closer (the
+    default) takes them half way to the same level; Same level goes all the
+    way. The settings say how much the playing song is turned up or down.
   - **Right now** shows what it's doing to the song that's playing.
-  - **Advanced** has sliders for threshold, ratio, attack, release and boost,
-    and a button to go back to Medium and Balanced.
+  - **Advanced** has sliders for threshold, ratio, attack, release, boost,
+    how far songs are brought together (**Between songs**) and the level they
+    are brought to (**Song level**), and a button to go back to the defaults.
 
   It is off until you turn it on, and it never lets the sound clip.
 
@@ -97,6 +103,9 @@ npm run dist             # Windows installer + portable exe in dist/ (run on Win
   with a soft knee, a makeup boost and a safety limiter. It runs in an
   AudioWorklet between the song and the volume control. The phone app uses
   the same file, and the Android player runs a Java copy of the same maths.
+  The same file has the loudness meter for **Between songs** (ITU-R BS.1770,
+  the method behind LUFS and ReplayGain 2). Each song's loudness is saved with
+  the song, so it is only measured once.
 - `npm run icons` redraws the icons from `build/make-icons.js`. It needs a
   Chromium binary, set with the `CHROMIUM` variable.
 

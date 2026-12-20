@@ -91,13 +91,89 @@ public class LevelerTest {
         assertEquals(2 * SR, lev.frames);
     }
 
+    private static double lufs(float[] interleaved, int channels, int rate) {
+        LoudnessMeter m = new LoudnessMeter(rate, channels);
+        m.push(interleaved, interleaved.length / channels);
+        return m.lufs();
+    }
+
+    @Test
+    public void loudnessOfTheEbuReferenceTone() {
+        for (int rate : new int[] {48000, 44100}) {
+            int n = rate * 10;
+            float[] stereo = new float[n * 2];
+            float[] mono = new float[n];
+            double a = Math.pow(10, -23 / 20.0);
+            for (int i = 0; i < n; i++) stereo[2 * i] = stereo[2 * i + 1] = mono[i] = (float) (a * Math.sin(2 * Math.PI * 1000 * i / rate));
+            assertEquals(-23, lufs(stereo, 2, rate), 0.1);
+            assertEquals("mono counts on both speakers", lufs(stereo, 2, rate), lufs(mono, 1, rate), 1e-9);
+        }
+        assertTrue("silence has no loudness", Double.isNaN(lufs(new float[SR * 2], 1, SR)));
+    }
+
+    @Test
+    public void songGainMovesSongsPartOfTheWay() {
+        Leveler.Settings closer = new Leveler.Settings(true, -22, 2.2, 15, 350, 5, 0.5, -11);
+        assertEquals(-2, Leveler.songGain(-7, closer), 1e-9);
+        assertEquals(4, Leveler.songGain(-19, closer), 1e-9);
+        Leveler.Settings same = new Leveler.Settings(true, -22, 2.2, 15, 350, 5, 1, -11);
+        assertEquals(Leveler.SONG_UP, Leveler.songGain(-40, same), 1e-9);
+        assertEquals(-Leveler.SONG_DOWN, Leveler.songGain(10, same), 1e-9);
+        assertEquals(0, Leveler.songGain(Double.NaN, same), 0);
+        assertEquals(0, Leveler.songGain(-80, same), 0);
+    }
+
+    @Test
+    public void quietSongsComeCloserToLoudOnes() {
+        double[] gaps = new double[3];
+        double[] matches = {0, 0.5, 1};
+        for (int m = 0; m < 3; m++) {
+            double[] out = new double[2];
+            double[] levels = {-8, -20};
+            for (int j = 0; j < 2; j++) {
+                float[] song = sections(new double[] {levels[j]}, 4, 1);
+                double loudness = lufs(song, 1, SR);
+                Leveler lev = new Leveler(SR, new Leveler.Settings(true, -16, 1.6, 15, 350, 3, matches[m], -11));
+                lev.setSong(loudness);
+                float[] block = new float[128];
+                for (int f = 0; f < song.length; f += 128) {
+                    int n = Math.min(128, song.length - f);
+                    System.arraycopy(song, f, block, 0, n);
+                    lev.process(block, n, 1);
+                    System.arraycopy(block, 0, song, f, n);
+                }
+                out[j] = levelDb(song, song.length - SR, song.length);
+            }
+            gaps[m] = out[0] - out[1];
+        }
+        assertTrue("off: " + gaps[0], gaps[0] > 8);
+        assertTrue("closer: " + gaps[1], gaps[1] < gaps[0] - 3 && gaps[1] > 2);
+        assertTrue("same level: " + gaps[2], gaps[2] < 1.5);
+    }
+
     /** The same numbers as the "reference values" test in desktop/test/leveler.test.js. */
     @Test
     public void matchesTheJavaScriptVersion() {
-        float[] samples = sections(new double[] {-6, -30, -12}, 0.5, 2);
-        run(samples, 2, new Leveler.Settings(true, -24, 3, 10, 200, 5));
         int[] at = {100, 5000, 20000, 22100, 30000, 45000, 60000};
+        float[] samples = sections(new double[] {-6, -30, -12}, 0.5, 2);
+        float[] original = samples.clone();
+        run(samples, 2, new Leveler.Settings(true, -24, 3, 10, 200, 5));
         double[] expected = {-0.00995, -0.16974, -0.07877, 0.00012, 0.03864, -0.03669, -0.16604};
         for (int i = 0; i < at.length; i++) assertEquals("sample " + at[i], expected[i], samples[at[i] * 2], 0.000006);
+
+        float[] song = original.clone();
+        Leveler lev = new Leveler(SR, new Leveler.Settings(true, -24, 3, 10, 200, 5, 0.75, -14));
+        lev.setSong(-20);
+        float[] block = new float[128 * 2];
+        for (int f = 0; f < song.length / 2; f += 128) {
+            int n = Math.min(128, song.length / 2 - f);
+            System.arraycopy(song, f * 2, block, 0, n * 2);
+            lev.process(block, n, 2);
+            System.arraycopy(block, 0, song, f * 2, n * 2);
+        }
+        double[] expectedSong = {-0.00996, -0.20426, -0.09384, 0.00015, 0.05444, -0.04616, -0.19829};
+        for (int i = 0; i < at.length; i++) assertEquals("song sample " + at[i], expectedSong[i], song[at[i] * 2], 0.000006);
+
+        assertEquals(-7.243196, lufs(original, 2, SR), 0.000001);
     }
 }
