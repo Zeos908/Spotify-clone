@@ -92,4 +92,9 @@ jobs:
           These files aren't code-signed, so Windows SmartScreen may say "Windows protected your PC".
           Click **More info**, then **Run anyway**.
           EOF
-          gh release create "$TAG" out/*.exe --repo "$GITHUB_REPOSITORY" --title "Oto for Windows ${TAG#desktop-v}" --notes-file notes.md
+          # The release may already exist (made on github.com or via the API): then just refresh its files.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" out/*.exe --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" out/*.exe --repo "$GITHUB_REPOSITORY" --title "Oto for Windows ${TAG#desktop-v}" --notes-file notes.md
+          fi
