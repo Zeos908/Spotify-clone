@@ -145,7 +145,10 @@ jobs:
         if: always()
         with:
           name: android-screenshots-${{ matrix.api }}
-          path: mobile/android-screenshots
+          # Screenshots and logcat, plus the emulator's own crash reports.
+          path: |
+            mobile/android-screenshots
+            /tmp/android-runner
           if-no-files-found: ignore
 
   release:

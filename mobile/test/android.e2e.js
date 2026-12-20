@@ -10,6 +10,7 @@
 'use strict'
 const { _android: android } = require('playwright-core')
 const assert = require('node:assert/strict')
+const { spawn, execSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const fx = require('../../desktop/test/fixtures.js')
@@ -24,6 +25,30 @@ let page
 const log = (msg) => console.log(`${String(++step).padStart(2)}. ${msg}`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const sh = async (cmd) => (await device.shell(cmd)).toString()
+
+const ADB = process.env.ANDROID_HOME ? path.join(process.env.ANDROID_HOME, 'platform-tools', 'adb') : 'adb'
+
+/** Streams the device log to SCREENSHOTS/logcat.txt, so it survives the device going away. */
+function startLogcat() {
+  if (!shots) return null
+  fs.mkdirSync(shots, { recursive: true })
+  const out = fs.openSync(path.join(shots, 'logcat.txt'), 'w')
+  const p = spawn(ADB, ['-s', device.serial(), 'logcat', '-v', 'threadtime'], { stdio: ['ignore', out, out] })
+  p.on('error', (err) => console.error('logcat:', err.message))
+  return p
+}
+
+/** What the host saw, for when the emulator itself goes away mid-test. */
+function hostDiagnostics() {
+  const cmds = ['pgrep -a qemu-system || echo "the emulator process is gone"', 'free -m', 'sudo -n dmesg -T 2>/dev/null | tail -n 40', 'ls -la /tmp/android-runner 2>/dev/null || true']
+  for (const cmd of cmds) {
+    try {
+      console.error(`$ ${cmd}\n${execSync(cmd, { encoding: 'utf8', timeout: 15000 })}`)
+    } catch (err) {
+      console.error(`$ ${cmd}: ${err.message}`)
+    }
+  }
+}
 
 async function shot(name) {
   if (!shots) return
@@ -82,6 +107,8 @@ async function main() {
   assert.ok(devices.length, 'No Android device found (is the emulator running?)')
   device = devices[0]
   device.setDefaultTimeout(60000)
+  await sh('logcat -c').catch(() => {})
+  const logcat = startLogcat()
   console.log(`Device: ${device.model()} (${device.serial()}), Android ${(await sh('getprop ro.build.version.release')).trim()}, WebView ${(await sh('dumpsys webviewupdate | grep "Current WebView package"')).trim()}`)
 
   try {
@@ -240,8 +267,10 @@ async function main() {
   } catch (err) {
     if (shots) await device.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => {})
     console.error('media_session:', (await session().catch(() => ({}))).raw)
+    hostDiagnostics()
     throw err
   } finally {
+    logcat?.kill()
     await device.close().catch(() => {})
   }
 }
