@@ -48,6 +48,15 @@ new APK is signed with the same key (see *Release signing* below).
 - **Edit song info** (title, artist, album, track, year) from a song's menu.
   Renaming and editing change Oto's library only, not the original file.
 - **Delete from Oto** removes a song and its copy. Your original files aren't touched.
+- **Even out volume** (Home → **⚙** → **Even out volume**) brings the quiet and
+  loud parts of songs closer together. Loud parts still sound louder, just by
+  less. It has its own settings:
+  - **Strength:** Gentle, Medium or Strong.
+  - **Response:** Smooth, Balanced or Quick.
+  - A **Right now** meter.
+  - **Advanced** sliders (threshold, ratio, attack, release, boost) with a reset.
+
+  It works in the background too, and it is off until you turn it on.
 - The back button closes menus and the player, goes back a page, and from
   Home puts Oto in the background (music keeps playing).
 
@@ -62,13 +71,18 @@ deletes its copies of your songs and your playlists.
   - [`www/engine.js`](www/engine.js) handles playback and files. On Android it
     talks to the native side; in a normal browser it uses `<audio>` and IndexedDB
     instead (that's how the UI test runs).
-  - The tag reader, database and icons are shared with the desktop app
-    ([`desktop/app`](../desktop/app)); `npm run sync` copies them in.
+  - The tag reader, database, icons and Even out volume code (`leveler.js`)
+    are shared with the desktop app ([`desktop/app`](../desktop/app)).
+    `npm run sync` copies them in.
 - The native side is in [`android/app/src/main/java/com/oto/player`](android/app/src/main/java/com/oto/player):
   - `PlaybackService` plays music with Media3 ExoPlayer in a media session
     service (background playback, notification, lock screen, audio focus).
   - `OtoPlugin` connects the page to the service and handles picking and
     copying in files.
+  - `LevelerProcessor` adds Even out volume to the player's audio chain.
+    `Leveler` is a Java copy of `leveler.js`, and a unit test checks that it
+    gives the same output. `LevelerState` keeps the settings on the phone.
+    That way they also apply when playback starts from a Bluetooth button.
 - Song files are stored in the app's private `files/music` folder; song info,
   covers, likes and playlists are in IndexedDB.
 
@@ -91,12 +105,17 @@ a phone-sized window).
 - `npm test` runs [`test/ui.e2e.js`](test/ui.e2e.js): the whole UI in a
   phone-sized Chromium (set `CHROMIUM` to a Chrome/Chromium binary). It imports
   songs, plays them, uses the queue, shuffle and repeat, makes and edits a
-  playlist, searches, edits and deletes songs, and checks everything is kept
-  after a reload.
+  playlist, searches, edits and deletes songs, and uses Even out volume on a
+  test tone (`desktop/test/loud-and-quiet.mp3`). Then it checks everything is
+  kept after a reload.
+- `cd android && ./gradlew testDebugUnitTest` unit-tests the native Even out
+  volume code.
 - `npm run test:android` runs [`test/android.e2e.js`](test/android.e2e.js)
   against an emulator or phone over adb with a debug APK (`APK=...`). It checks
   importing, playback through the native player, background playback with the
-  notification and lock screen, media buttons, and restoring after a restart.
+  notification and lock screen, and media buttons. It checks that the native
+  player evens out the test tone, and that everything is restored after a
+  restart.
 
 GitHub Actions ([`.github/workflows/android.yml`](../.github/workflows/android.yml))
 runs both (the emulator test on Android 14), builds the APKs, and on an

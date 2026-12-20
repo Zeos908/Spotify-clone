@@ -29,6 +29,7 @@
         </div>
         <div class="titlebar-actions">
           <button class="pill-btn" id="add-music" type="button" title="Add music (Ctrl+O)"><span data-icon="plus"></span><span>Add music</span></button>
+          <button class="round-btn" id="settings-btn" type="button" title="Settings" aria-label="Settings" data-icon="settings"></button>
         </div>
       </header>
 
@@ -62,6 +63,7 @@
           </div>
         </div>
         <div class="extras">
+          <button class="icon-btn mode-btn" id="leveler-btn" type="button" title="Even out volume" aria-label="Even out volume" aria-pressed="false" data-icon="audio-lines"></button>
           <button class="icon-btn mode-btn" id="queue-btn" type="button" title="Now playing and queue" aria-label="Now playing and queue" aria-pressed="false" data-icon="list-music"></button>
           <button class="icon-btn" id="mute" type="button" title="Mute (M)" aria-label="Mute" data-icon="volume-2"></button>
           <div class="slider volume" id="volume" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80"><div class="slider-track"><div class="slider-fill"></div></div><div class="slider-knob"></div></div>
@@ -79,6 +81,7 @@
     <input type="file" id="cover-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
 
     <script src="icons.js"></script>
+    <script src="leveler.js"></script>
     <script src="tags.js"></script>
     <script src="db.js"></script>
     <script src="app.js"></script>

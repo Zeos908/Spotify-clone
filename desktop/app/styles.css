@@ -1740,3 +1740,231 @@ body:not(.is-playing) .row.playing .row-play .icon,
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------- settings */
+.settings-page {
+  max-width: 760px;
+}
+.set-card {
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  padding: 20px 24px 8px;
+}
+.set-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 16px;
+}
+.set-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: rgba(30, 215, 96, 0.14);
+  color: var(--accent);
+}
+.set-icon .icon {
+  width: 22px;
+  height: 22px;
+}
+.set-text {
+  flex: 1;
+  min-width: 0;
+}
+.set-text h2 {
+  margin: 0 0 4px;
+  font: 700 18px/1.3 var(--display);
+}
+.set-text p {
+  margin: 0;
+  color: var(--muted);
+}
+.set-body {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  transition: opacity 0.15s;
+}
+.set-card.off .set-body {
+  opacity: 0.55;
+}
+.set-field {
+  padding: 16px 0 4px;
+}
+.set-label {
+  font-weight: 700;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.set-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 18px;
+}
+
+.switch {
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 24px;
+  margin-top: 4px;
+  border-radius: 12px;
+  background: #727272;
+  transition: background 0.15s;
+}
+.switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.switch.on {
+  background: var(--accent);
+}
+.switch.on .switch-knob {
+  transform: translateX(20px);
+}
+.switch:hover {
+  filter: brightness(1.1);
+}
+
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.seg-btn {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--surface-3);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+}
+.seg-btn:hover {
+  background: #333;
+}
+.seg-btn.on {
+  background: var(--text);
+  color: #000;
+}
+
+.lev-meter {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.lev-meter-mid {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.lev-meter-up,
+.lev-meter-down {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  transition: width 0.08s linear;
+}
+.lev-meter-up {
+  left: 50%;
+  background: var(--accent);
+}
+.lev-meter-down {
+  right: 50%;
+  background: #b3b3b3;
+}
+.lev-meter-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.set-advanced {
+  margin-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.set-advanced summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  cursor: default;
+  font-weight: 700;
+  list-style: none;
+}
+.set-advanced summary::-webkit-details-marker {
+  display: none;
+}
+.set-advanced summary .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.set-advanced summary .summary-arrow {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+.set-advanced[open] summary .summary-arrow {
+  transform: rotate(180deg);
+}
+.set-advanced summary:hover {
+  color: var(--text);
+}
+.range-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px 32px;
+}
+.range-field {
+  display: block;
+  padding: 4px 0 8px;
+}
+.range-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.range-top .set-label {
+  margin-bottom: 4px;
+}
+.range-top output {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  font-size: 13px;
+}
+.range-field input[type='range'] {
+  width: 100%;
+  margin: 4px 0 0;
+  accent-color: var(--accent);
+}
+.range-field .set-hint {
+  display: block;
+  margin-top: 2px;
+}
+.reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 16px;
+}
+.reset-btn .icon {
+  width: 14px;
+  height: 14px;
+}

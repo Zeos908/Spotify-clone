@@ -567,6 +567,71 @@
   // ---------------------------------------------------------------- player
   const audio = new Audio()
   audio.preload = 'auto'
+
+  // ---------------------------------------------------------------- even out volume
+  // Off, the audio element plays straight to the speakers. The first time this is
+  // turned on, the element is routed through Web Audio instead, and stays that way:
+  //   audio element → leveler (AudioWorklet, leveler.js) → volume → speakers
+  // (turned off again, the leveler just passes the sound through). The volume has
+  // to come after the leveler, or turning it down would change how much it does.
+  const LV = window.OtoLeveler
+  const leveler = {
+    settings: LV.sanitize(load('oto:leveler', LV.DEFAULTS)),
+    advancedOpen: !!load('oto:levelerAdvanced', false),
+    graph: null, // { ctx, node, gain }
+    starting: null,
+    stats: null, // the processor's latest readings
+    applied: null, // the settings the processor last confirmed
+  }
+  function startLeveler() {
+    if (!leveler.starting)
+      leveler.starting = (async () => {
+        const ctx = new AudioContext()
+        await ctx.audioWorklet.addModule('leveler.js')
+        const node = new AudioWorkletNode(ctx, 'oto-leveler')
+        node.port.onmessage = (e) => {
+          if (e.data.type === 'stats') {
+            leveler.stats = e.data
+            updateLevelerMeter()
+          } else if (e.data.type === 'settings') leveler.applied = e.data.settings
+        }
+        node.port.postMessage(leveler.settings)
+        const gain = ctx.createGain()
+        gain.gain.value = audio.volume
+        ctx.createMediaElementSource(audio).connect(node).connect(gain).connect(ctx.destination)
+        leveler.graph = { ctx, node, gain }
+        applyVolume()
+        if (audio.paused) ctx.suspend()
+      })().catch((err) => {
+        console.error(err)
+        leveler.starting = null
+        toast('Couldn’t turn on Even out volume. Restart Oto to try again.')
+      })
+    return leveler.starting
+  }
+  function setLeveler(changes) {
+    leveler.settings = LV.sanitize({ ...leveler.settings, ...changes })
+    store('oto:leveler', leveler.settings)
+    if (leveler.graph) leveler.graph.node.port.postMessage(leveler.settings)
+    else if (leveler.settings.on) startLeveler()
+    updateLevelerButton()
+    updateLevelerSettings()
+  }
+  // Let the audio device sleep while nothing is playing.
+  let levelerSleep = 0
+  audio.addEventListener('play', () => {
+    clearTimeout(levelerSleep)
+    const g = leveler.graph
+    if (g && g.ctx.state !== 'running') g.ctx.resume()
+  })
+  audio.addEventListener('pause', () => {
+    clearTimeout(levelerSleep)
+    levelerSleep = setTimeout(() => {
+      if (audio.paused && leveler.graph) leveler.graph.ctx.suspend()
+      leveler.stats = null
+      updateLevelerMeter()
+    }, 3000)
+  })
   const saved = load('oto:player', {})
   const player = {
     ctx: null, // { kind, id, title, href }
@@ -827,7 +892,11 @@
 
   function applyVolume() {
     const v = player.muted ? 0 : player.volume
-    audio.volume = v * v // closer to how loudness is heard
+    const g = leveler.graph
+    if (g) {
+      audio.volume = 1
+      g.gain.gain.setTargetAtTime(v * v, g.ctx.currentTime, 0.01)
+    } else audio.volume = v * v // closer to how loudness is heard
     setSlider($('#volume'), v)
     $('#volume').setAttribute('aria-valuenow', Math.round(v * 100))
     const mute = $('#mute')
@@ -1438,9 +1507,104 @@
       }
     },
 
+    settings() {
+      return { html: `<div class="page-body padded settings-page"><h1 class="page-title">Settings</h1>${levelerCard()}</div>`, list: [] }
+    },
+
     missing(text) {
       return { html: `<div class="page-body padded">${emptyBlock('Not found', esc(text) + ' <a href="#/songs">Go to your songs</a>.', 'music')}</div>`, list: [] }
     },
+  }
+
+  // ---------------------------------------------------------------- settings: even out volume
+  function levelerCard() {
+    const s = leveler.settings
+    const seg = (group, label, presets, cur) =>
+      `<div class="seg" role="radiogroup" aria-label="${label}">${Object.entries(presets)
+        .map(([k, p]) => `<button type="button" class="seg-btn${k === cur ? ' on' : ''}" role="radio" aria-checked="${k === cur}" data-lev-${group}="${k}">${p.label}</button>`)
+        .join('')}</div>`
+    const st = LV.strengthOf(s)
+    const rs = LV.responseOf(s)
+    return `<section class="set-card${s.on ? '' : ' off'}" id="leveler" aria-labelledby="leveler-title">
+      <div class="set-head">
+        <span class="set-icon">${icon('audio-lines')}</span>
+        <div class="set-text"><h2 id="leveler-title">Even out volume</h2><p>Brings the quiet and loud parts of songs closer together. You’ll still hear the difference between them, just less of it.</p></div>
+        <button type="button" class="switch${s.on ? ' on' : ''}" role="switch" aria-checked="${s.on}" aria-labelledby="leveler-title" data-lev-toggle><span class="switch-knob"></span></button>
+      </div>
+      <div class="set-body">
+        <div class="set-field"><div class="set-label">Strength</div>${seg('strength', 'Strength', LV.STRENGTHS, st)}<p class="set-hint" data-hint="strength">${LV.HINTS.strength[st]}</p></div>
+        <div class="set-field"><div class="set-label">Response</div>${seg('response', 'Response', LV.RESPONSES, rs)}<p class="set-hint" data-hint="response">${LV.HINTS.response[rs]}</p></div>
+        <div class="set-field"><div class="set-label">Right now</div>
+          <div class="lev-meter" aria-hidden="true"><div class="lev-meter-down" id="lev-down"></div><div class="lev-meter-mid"></div><div class="lev-meter-up" id="lev-up"></div></div>
+          <div class="lev-meter-scale" aria-hidden="true"><span>Turned down</span><span>Turned up</span></div>
+          <p class="set-hint" id="lev-now" aria-live="off"></p>
+        </div>
+        <details class="set-advanced" id="lev-advanced"${leveler.advancedOpen ? ' open' : ''}>
+          <summary>${icon('sliders-horizontal')}<span>Advanced</span>${icon('chevron-down', 'summary-arrow')}</summary>
+          <div class="range-fields">
+            ${LV.FIELDS.map((f) => {
+              const r = LV.RANGES[f.key]
+              return `<label class="range-field"><span class="range-top"><span class="set-label">${f.label}</span><output data-out="${f.key}">${esc(f.fmt(s[f.key]))}</output></span>
+                <input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${s[f.key]}" data-lev-field="${f.key}"><span class="set-hint">${esc(f.hint)}</span></label>`
+            }).join('')}
+          </div>
+          <button type="button" class="link-btn reset-btn" data-lev-reset>${icon('rotate-ccw')}<span>Back to Medium and Balanced</span></button>
+        </details>
+      </div>
+    </section>`
+  }
+
+  /** Brings the settings card (if it's showing) up to date without redrawing it, so sliders keep working mid-drag. */
+  function updateLevelerSettings() {
+    const card = $('#leveler')
+    if (!card) return
+    const s = leveler.settings
+    card.classList.toggle('off', !s.on)
+    const sw = card.querySelector('[data-lev-toggle]')
+    sw.classList.toggle('on', s.on)
+    sw.setAttribute('aria-checked', String(s.on))
+    const st = LV.strengthOf(s)
+    const rs = LV.responseOf(s)
+    for (const [attr, cur] of [['levStrength', st], ['levResponse', rs]])
+      for (const b of card.querySelectorAll(`[data-${attr === 'levStrength' ? 'lev-strength' : 'lev-response'}]`)) {
+        const on = b.dataset[attr] === cur
+        b.classList.toggle('on', on)
+        b.setAttribute('aria-checked', String(on))
+      }
+    card.querySelector('[data-hint="strength"]').textContent = LV.HINTS.strength[st]
+    card.querySelector('[data-hint="response"]').textContent = LV.HINTS.response[rs]
+    for (const f of LV.FIELDS) {
+      const input = card.querySelector(`[data-lev-field="${f.key}"]`)
+      if (Number(input.value) !== s[f.key]) input.value = s[f.key]
+      card.querySelector(`[data-out="${f.key}"]`).textContent = f.fmt(s[f.key])
+    }
+    updateLevelerMeter()
+  }
+
+  function updateLevelerMeter() {
+    const now = $('#lev-now')
+    if (!now) return
+    const playing = leveler.graph && !audio.paused
+    const d = LV.describe(leveler.settings, playing ? leveler.stats : null)
+    const pct = (db) => `${Math.min(50, (Math.abs(db) / 12) * 50)}%`
+    $('#lev-up').style.width = d.gain > 0 ? pct(d.gain) : '0%'
+    $('#lev-down').style.width = d.gain < 0 ? pct(d.gain) : '0%'
+    if (now.textContent !== d.text) now.textContent = d.text
+  }
+
+  function updateLevelerButton() {
+    const b = $('#leveler-btn')
+    const on = leveler.settings.on
+    b.classList.toggle('on', on)
+    b.setAttribute('aria-pressed', String(on))
+    b.title = on ? 'Even out volume is on (right-click for settings)' : 'Even out volume (right-click for settings)'
+  }
+
+  function levelerClick(el) {
+    if (el.matches('[data-lev-toggle]')) return setLeveler({ on: !leveler.settings.on })
+    if (el.dataset.levStrength) return setLeveler(LV.STRENGTHS[el.dataset.levStrength])
+    if (el.dataset.levResponse) return setLeveler(LV.RESPONSES[el.dataset.levResponse])
+    if (el.matches('[data-lev-reset]')) return setLeveler({ ...LV.DEFAULTS, on: leveler.settings.on })
   }
 
   /** Track ids for a card's play button. */
@@ -1475,6 +1639,7 @@
     main.innerHTML = view.html
     main.dataset.view = r.name
     hydrate(main)
+    updateLevelerMeter()
     if (keepScroll) main.scrollTop = prevScroll
     else if (!freshNav && scrollMemory.has(location.hash)) main.scrollTop = scrollMemory.get(location.hash)
     else main.scrollTop = 0
@@ -2000,6 +2165,8 @@
 
   main.addEventListener('click', (e) => {
     const t = e.target
+    const lev = t.closest('[data-lev-toggle], [data-lev-strength], [data-lev-response], [data-lev-reset]')
+    if (lev) return levelerClick(lev)
     const sortBtn = t.closest('[data-sort]')
     if (sortBtn) return cycleSort(route.name, sortBtn.dataset.sort)
 
@@ -2042,6 +2209,20 @@
     if (t.closest('a')) return
     selectRow(i, e)
   })
+
+  main.addEventListener('input', (e) => {
+    const f = e.target.closest('[data-lev-field]')
+    if (f) setLeveler({ [f.dataset.levField]: Number(f.value) })
+  })
+  main.addEventListener(
+    'toggle',
+    (e) => {
+      if (e.target.id !== 'lev-advanced') return
+      leveler.advancedOpen = e.target.open
+      store('oto:levelerAdvanced', leveler.advancedOpen)
+    },
+    true,
+  )
 
   main.addEventListener('dblclick', (e) => {
     const row = e.target.closest('.row[data-id]')
@@ -2286,6 +2467,15 @@
   $('#np-like').addEventListener('click', () => player.current && toggleLike([player.current]))
   $('#np-cover').addEventListener('click', () => player.current && setPanel(!!$('#panel').hidden))
   $('#queue-btn').addEventListener('click', () => setPanel(!!$('#panel').hidden))
+  $('#leveler-btn').addEventListener('click', () => {
+    setLeveler({ on: !leveler.settings.on })
+    toast(leveler.settings.on ? 'Even out volume is on' : 'Even out volume is off')
+  })
+  $('#leveler-btn').addEventListener('contextmenu', (e) => {
+    e.preventDefault()
+    navigate('#/settings')
+  })
+  $('#settings-btn').addEventListener('click', () => navigate('#/settings'))
 
   makeSlider($('#seek'), {
     onInput(frac) {
@@ -2459,8 +2649,10 @@
   // ---------------------------------------------------------------- start
   async function start() {
     for (const el of $$('[data-icon]')) el.innerHTML = icon(el.dataset.icon)
+    if (leveler.settings.on) startLeveler()
     applyVolume()
     updateModes()
+    updateLevelerButton()
     updateNowPlaying()
     try {
       const [tracks, liked, playlists, coverIds] = await Promise.all([DB.allTracks(), DB.get('liked'), DB.get('playlists'), DB.coverIds()])
@@ -2486,6 +2678,6 @@
   }
 
   // Exposed for tests.
-  window.__oto = { lib, player, audio, route: () => route, imp }
+  window.__oto = { lib, player, audio, route: () => route, imp, leveler }
   start()
 })()

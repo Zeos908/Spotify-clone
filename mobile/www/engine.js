@@ -16,6 +16,9 @@
  *   pick({ folder })         -> picked files
  *   importOne(file, id)      -> { key, size, duration, head, tail, name, type, path?, audio? }
  *   discard(result) / deleteFiles(paths) / saveCover(id, blob) / minimize()
+ *   setLeveler(settings) / getLeveler() -> { settings, stats: { reduction, inLevel, outLevel, frames, age } }
+ *                            "Even out volume" (see leveler.js); age is ms since the last
+ *                            stats update, or -1 when nothing has been processed yet
  *
  * Queue items are { key, path, title, artist, album, art }. `key` is unique per
  * queue entry; `path` is a file path (Android) or the track id (browser).
@@ -123,6 +126,8 @@
       },
       listFiles: () => Oto.listFiles(),
       minimize: () => Oto.minimize(),
+      setLeveler: (settings) => Oto.setLeveler(settings),
+      getLeveler: () => Oto.getLeveler(),
     }
   }
 
@@ -429,7 +434,55 @@
       saveCover: () => Promise.resolve(null),
       listFiles: () => Promise.resolve({ paths: [], free: 0 }),
       minimize: () => Promise.resolve(),
+      setLeveler(settings) {
+        lev.settings = OtoLeveler.sanitize(settings)
+        if (lev.graph) lev.graph.node.port.postMessage(lev.settings)
+        else if (lev.settings.on) startLeveler()
+        return api.getLeveler()
+      },
+      getLeveler: () =>
+        Promise.resolve({
+          settings: { ...lev.settings },
+          stats: lev.stats ? { ...lev.stats, age: Math.round(performance.now() - lev.at) } : { reduction: 0, inLevel: -100, outLevel: -100, frames: 0, age: -1 },
+        }),
     }
+
+    // Even out volume: the element plays through an AudioWorklet running leveler.js
+    // (the same code as the desktop app). Built the first time it's turned on.
+    const lev = { settings: OtoLeveler.sanitize(OtoLeveler.DEFAULTS), graph: null, starting: null, stats: null, at: 0 }
+    function startLeveler() {
+      if (!lev.starting)
+        lev.starting = (async () => {
+          const ctx = new AudioContext()
+          await ctx.audioWorklet.addModule('leveler.js')
+          const node = new AudioWorkletNode(ctx, 'oto-leveler')
+          node.port.onmessage = (e) => {
+            if (e.data.type !== 'stats') return
+            const { type, ...stats } = e.data
+            lev.stats = stats
+            lev.at = performance.now()
+          }
+          node.port.postMessage(lev.settings)
+          ctx.createMediaElementSource(audio).connect(node).connect(ctx.destination)
+          lev.graph = { ctx, node }
+          if (audio.paused) ctx.suspend()
+        })().catch((err) => {
+          console.error(err)
+          lev.starting = null
+        })
+      return lev.starting
+    }
+    let levSleep = 0
+    audio.addEventListener('play', () => {
+      clearTimeout(levSleep)
+      if (lev.graph && lev.graph.ctx.state !== 'running') lev.graph.ctx.resume()
+    })
+    audio.addEventListener('pause', () => {
+      clearTimeout(levSleep)
+      levSleep = setTimeout(() => {
+        if (audio.paused && lev.graph) lev.graph.ctx.suspend()
+      }, 3000)
+    })
     return api
   }
 

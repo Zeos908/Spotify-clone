@@ -3,5 +3,6 @@ node_modules/
 www/tags.js
 www/db.js
 www/icons.js
+www/leveler.js
 www/capacitor.js
 test-results/

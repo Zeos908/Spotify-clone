@@ -1,7 +1,8 @@
 // Runs the real app on an Android emulator (or a phone plugged in over adb):
 // installs the APK, adds songs, plays them, then checks that the music keeps
 // going in the background with the media notification, that headset/Bluetooth
-// buttons work, and that the library and the playing song survive a restart.
+// buttons work, that Even out volume really evens out a test tone, and that the
+// library, the playing song and the settings survive a restart.
 //
 //   APK=android/app/build/outputs/apk/debug/app-debug.apk SCREENSHOTS=shots node test/android.e2e.js
 //
@@ -243,6 +244,67 @@ async function main() {
     await page.waitForFunction(() => window.__oto.lib.tracks.size === 5)
     await until('file deleted', async () => (await sh(`run-as ${PKG} ls files/music`)).trim().split(/\s+/).filter(Boolean).length === 5)
 
+    log('even out volume: the native player brings quiet and loud parts closer together')
+    const tone = fs.readFileSync(path.join(__dirname, '..', '..', 'desktop', 'test', 'loud-and-quiet.mp3'))
+    await device.push(tone, '/data/local/tmp/oto/tone.mp3', 0o644)
+    await sh(`run-as ${PKG} cp /data/local/tmp/oto/tone.mp3 ${TEST_DIR}/tone.mp3`)
+    await page.evaluate((f) => window.__oto.addFiles([f]), { uri: `file://${TEST_DIR}/tone.mp3`, name: 'loud-and-quiet.mp3', rel: 'loud-and-quiet.mp3', size: tone.length })
+    await page.waitForFunction(() => window.__oto.lib.tracks.size === 6 && !window.__oto.imp.running, null, { timeout: 60000 })
+    assert.equal((await page.evaluate(() => window.__oto.engine.getLeveler())).settings.on, false, 'off until you turn it on')
+    await page.click('.tab[data-tab="home"]')
+    await page.waitForSelector('#main[data-view="home"]')
+    await page.click('[data-act="settings"]')
+    await page.locator('.sheet-wrap.open .sheet-item', { hasText: 'Even out volume' }).click()
+    await page.waitForSelector('.sheet-wrap.open #leveler')
+    await page.click('[data-lev-toggle]')
+    await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.on && r.settings.ratio === 2.2))
+    await page.evaluate(() => window.__oto.back())
+    await page.click('.tab[data-tab="library"]')
+    await page.click('.lrow[href="#/songs"]')
+    await page.waitForSelector('#main[data-view="songs"]')
+    await page.locator('#main .row', { hasText: 'Loud and quiet' }).click()
+    await until('the tone to play', async () => {
+      const x = await session()
+      return x.state === PLAYING && x.description.startsWith('Loud and quiet')
+    })
+    // The tone is 3 s at −8.5 dB, then 3 s at −32.6 dB (24 dB quieter), twice. The
+    // player works a little ahead of what you hear, so read well inside each part.
+    const reading = async (from, to, atLeast = -100) => {
+      for (const end = Date.now() + 30000; Date.now() < end; await sleep(100)) {
+        const r = await page.evaluate(
+          async ([a, b, min]) => {
+            const o = window.__oto
+            const q = await o.engine.getQueue()
+            const e = o.player.entries.find((x) => x.key === q.key)
+            if (!e || o.lib.tracks.get(e.id)?.title !== 'Loud and quiet' || !q.playing) return null
+            const { stats } = await o.engine.getLeveler()
+            const t = q.position % 6
+            return t > a && t < b && stats.age >= 0 && stats.age < 1000 && stats.inLevel > min ? { ...stats, position: q.position } : null
+          },
+          [from, to, atLeast],
+        )
+        if (r) return r
+      }
+      throw new Error(`no reading between ${from} and ${to} s into the tone`)
+    }
+    const loud = await reading(1.0, 2.0, -20)
+    const quiet = await reading(4.3, 5.0)
+    const inGap = loud.inLevel - quiet.inLevel
+    const outGap = loud.outLevel - quiet.outLevel
+    console.log(`    before: ${inGap.toFixed(1)} dB apart, after: ${outGap.toFixed(1)} dB apart (turned down ${loud.reduction.toFixed(1)} dB when loud, at ${loud.position.toFixed(1)} s and ${quiet.position.toFixed(1)} s)`)
+    assert.ok(inGap > 20, `the tone's sections are ${inGap.toFixed(1)} dB apart`)
+    assert.ok(outGap < inGap - 5, 'loud and quiet parts are closer together')
+    assert.ok(outGap > 6, 'but you can still tell them apart')
+    assert.ok(loud.reduction > 4 && quiet.reduction < 1, `reduction ${loud.reduction} when loud, ${quiet.reduction} when quiet`)
+    assert.ok(Math.abs(quiet.outLevel - quiet.inLevel - 5) < 1.5, 'quiet parts get the Medium boost of 5 dB')
+    await page.click('.tab[data-tab="home"]')
+    await page.waitForSelector('#main[data-view="home"]')
+    await page.click('[data-act="settings"]')
+    await page.locator('.sheet-wrap.open .sheet-item', { hasText: 'Even out volume' }).click()
+    await page.waitForFunction(() => /turned (up|down) by/.test(document.querySelector('#lev-now')?.textContent))
+    await shot('07-even-out-volume')
+    await page.evaluate(() => window.__oto.back())
+
     log('pause, force-stop and reopen: library and the paused song come back')
     await page.click('#mini-play')
     await until('paused', async () => (await session()).state === PAUSED)
@@ -251,7 +313,8 @@ async function main() {
     await sh(`am force-stop ${PKG}`)
     await sleep(1000)
     await openApp()
-    assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 5)
+    assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 6)
+    assert.equal((await page.evaluate(() => window.__oto.engine.getLeveler())).settings.on, true, 'Even out volume is still on')
     await page.waitForFunction(() => window.__oto.player.track)
     const now = await playerState()
     assert.equal(now.current, was.current)
@@ -259,8 +322,9 @@ async function main() {
     assert.equal(now.wants, false)
     await page.click('#mini-play')
     await until('playing after restart', async () => (await session()).state === PLAYING)
+    await until('the leveler working after restart', () => page.evaluate(() => window.__oto.engine.getLeveler().then((r) => r.stats.frames > 0 && r.stats.age >= 0)))
     await page.waitForTimeout(1000)
-    await shot('07-after-restart')
+    await shot('08-after-restart')
     await page.click('#mini-play')
 
     console.log('\nAll Android checks passed.')

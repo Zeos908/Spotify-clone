@@ -1459,6 +1459,225 @@ input[type='range']::-moz-range-thumb {
   user-select: text;
 }
 
+/* ---------------------------------------------------------------- even out volume */
+.sheet-item-note {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--muted);
+}
+.lev-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px 24px;
+}
+.lev-intro {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.master-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 20px;
+  border-radius: 32px;
+  background: var(--surface-3);
+  text-align: left;
+  font-size: 16px;
+  font-weight: 700;
+  transition: background 0.15s;
+}
+.master-row.on {
+  background: rgba(30, 215, 96, 0.18);
+}
+.master-row:active {
+  filter: brightness(1.15);
+}
+.master-label {
+  flex: 1;
+  min-width: 0;
+}
+.switch {
+  flex: none;
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border-radius: 14px;
+  background: #727272;
+  transition: background 0.15s;
+}
+.switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.switch.on {
+  background: var(--accent);
+}
+.switch.on .switch-knob {
+  transform: translateX(20px);
+}
+.set-body {
+  margin-top: 8px;
+  transition: opacity 0.15s;
+}
+.lev-scroll.off .set-body {
+  opacity: 0.55;
+}
+.set-field {
+  padding: 16px 0 4px;
+}
+.set-label {
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+.set-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  min-height: 18px;
+}
+.seg {
+  display: flex;
+  gap: 8px;
+}
+.seg-btn {
+  flex: 1;
+  min-height: 40px;
+  padding: 0 8px;
+  border-radius: 20px;
+  background: var(--surface-3);
+  font-weight: 600;
+  font-size: 14px;
+}
+.seg-btn.on {
+  background: var(--text);
+  color: #000;
+}
+.seg-btn:active {
+  transform: scale(0.97);
+}
+.lev-meter {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.lev-meter-mid {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.lev-meter-up,
+.lev-meter-down {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  transition: width 0.2s linear;
+}
+.lev-meter-up {
+  left: 50%;
+  background: var(--accent);
+}
+.lev-meter-down {
+  right: 50%;
+  background: var(--muted);
+}
+.lev-meter-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.set-advanced {
+  margin-top: 16px;
+  border-top: 1px solid #383838;
+}
+.set-advanced summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  font-weight: 700;
+  font-size: 15px;
+  list-style: none;
+}
+.set-advanced summary::-webkit-details-marker {
+  display: none;
+}
+.set-advanced summary .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+.set-advanced summary .summary-arrow {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+.set-advanced[open] summary .summary-arrow {
+  transform: rotate(180deg);
+}
+.range-field {
+  display: block;
+  padding: 6px 0 10px;
+}
+.range-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.range-top .set-label {
+  margin-bottom: 0;
+}
+.range-top output {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.range-field input[type='range'] {
+  display: block;
+  height: 36px;
+  margin: 0;
+  touch-action: pan-y;
+}
+.range-field input[type='range']::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--accent) var(--pct), rgba(255, 255, 255, 0.3) var(--pct));
+}
+.range-field input[type='range']::-webkit-slider-thumb {
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+}
+.range-field .set-hint {
+  display: block;
+  margin-top: 0;
+}
+.reset-btn {
+  margin: 12px 0 8px;
+  font-size: 14px;
+}
+.reset-btn .icon {
+  width: 16px;
+  height: 16px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

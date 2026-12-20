@@ -1,6 +1,6 @@
 // Drives the phone UI in a phone-sized Chromium (touch, Pixel 7 screen): imports
-// MP3s, plays them, uses the queue, shuffle, playlists, search, editing and
-// deleting, then reloads and checks everything was kept.
+// MP3s, plays them, uses the queue, shuffle, playlists, search, editing,
+// deleting and Even out volume, then reloads and checks everything was kept.
 //
 // In a browser the app uses its web engine (IndexedDB + <audio>); on Android the
 // same UI talks to the native player instead (see test/android.e2e.js).
@@ -17,6 +17,7 @@ const { serve } = require('./serve.js')
 const fx = require('../../desktop/test/fixtures.js')
 
 const WWW = path.join(__dirname, '..', 'www')
+const TONE = path.join(__dirname, '..', '..', 'desktop', 'test', 'loud-and-quiet.mp3')
 const shots = process.env.SCREENSHOTS
 let step = 0
 let page
@@ -303,6 +304,83 @@ async function main() {
     assert.ok(!s.entries.includes(order[0]))
     assert.deepEqual(await page.evaluate(() => window.__oto.lib.playlists[0].trackIds.length), 1)
 
+    log('even out volume: its own settings, and quiet and loud parts of a song get closer')
+    await page.click('.tab[data-tab="home"]')
+    await view('home')
+    ;[chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-act="settings"]').then(() => sheetItem('Add songs'))])
+    await chooser.setFiles([TONE])
+    await page.waitForFunction(() => window.__oto.lib.tracks.size === 6 && !window.__oto.imp.running, null, { timeout: 30000 })
+    await page.click('[data-act="settings"]')
+    assert.equal(await page.locator('.sheet-wrap.open .sheet-item', { hasText: 'Even out volume' }).locator('.sheet-item-note').textContent(), 'Off')
+    await sheetItem('Even out volume')
+    await page.waitForSelector('.sheet-wrap.open #leveler')
+    assert.equal(await page.getAttribute('[data-lev-toggle]', 'aria-checked'), 'false')
+    assert.equal(await page.textContent('#lev-now'), 'Off. Turn it on to hear the difference.')
+    await page.click('[data-lev-toggle]')
+    await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.on))
+    assert.equal(await page.getAttribute('[data-lev-toggle]', 'aria-checked'), 'true')
+    assert.equal(await page.textContent('#lev-now'), 'Play a song to see it at work.')
+    await back()
+    await page.click('.tab[data-tab="library"]')
+    await page.click('.lrow[href="#/songs"]')
+    await view('songs')
+    await page.locator('#main .row', { hasText: 'Loud and quiet' }).click()
+    await waitCurrent('Loud and quiet')
+    await waitPlaying()
+    // The tone is 3 s at −8.5 dB, then 3 s at −32.6 dB (24 dB quieter), twice.
+    // Right after a song change the position can briefly still be the old song's,
+    // so the loud reading also waits until the loud part is actually heard.
+    const reading = async (from, to, atLeast = -100) => {
+      for (const end = Date.now() + 20000; Date.now() < end; await page.waitForTimeout(50)) {
+        const r = await page.evaluate(async ([a, b, min]) => {
+          const o = window.__oto
+          const q = await o.engine.getQueue()
+          const e = o.player.entries.find((x) => x.key === q.key)
+          if (!e || o.lib.tracks.get(e.id)?.title !== 'Loud and quiet' || !q.playing) return null
+          const { stats } = await o.engine.getLeveler()
+          return q.position > a && q.position < b && stats.age >= 0 && stats.inLevel > min ? stats : null
+        }, [from, to, atLeast])
+        if (r) return r
+      }
+      throw new Error(`no reading between ${from} and ${to} s`)
+    }
+    const loud = await reading(1.8, 2.8, -20)
+    const quiet = await reading(4.8, 5.8)
+    const inGap = loud.inLevel - quiet.inLevel
+    const outGap = loud.outLevel - quiet.outLevel
+    console.log(`    before: ${inGap.toFixed(1)} dB apart, after: ${outGap.toFixed(1)} dB apart (turned down ${loud.reduction.toFixed(1)} dB when loud)`)
+    assert.ok(inGap > 20, `the tone's sections are ${inGap.toFixed(1)} dB apart`)
+    assert.ok(outGap < inGap - 5, 'loud and quiet parts are closer together')
+    assert.ok(outGap > 6, 'but you can still tell them apart')
+    assert.ok(loud.reduction > 4 && quiet.reduction < 1)
+    assert.ok(Math.abs(quiet.outLevel - quiet.inLevel - 5) < 1, 'quiet parts get the Medium boost of 5 dB')
+
+    await page.click('.tab[data-tab="home"]')
+    await view('home')
+    await page.click('[data-act="settings"]')
+    assert.equal(await page.locator('.sheet-wrap.open .sheet-item', { hasText: 'Even out volume' }).locator('.sheet-item-note').textContent(), 'On')
+    await sheetItem('Even out volume')
+    await page.waitForFunction(() => /turned (up|down) by/.test(document.querySelector('#lev-now').textContent))
+    await page.click('[data-lev-strength="strong"]')
+    await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.threshold === -28 && r.settings.boost === 8))
+    assert.match(await page.textContent('[data-hint="strength"]'), /\w/)
+    await page.click('#lev-advanced summary')
+    await page.focus('[data-lev-field="ratio"]')
+    await page.keyboard.press('ArrowRight')
+    await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.ratio === 3.3))
+    assert.equal(await page.textContent('[data-out="ratio"]'), '3.3 : 1')
+    assert.equal(await page.locator('[data-lev-strength].on').count(), 0, 'a custom ratio is no preset')
+    assert.match(await page.textContent('[data-hint="strength"]'), /your own settings/)
+    await page.click('[data-lev-response="smooth"]')
+    await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.attack === 40 && r.settings.release === 800))
+    await shot('12-even-out-volume')
+    await page.click('[data-lev-reset]')
+    await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.ratio === 2.2 && r.settings.attack === 15 && r.settings.on))
+    assert.equal(await page.getAttribute('[data-lev-strength="medium"]', 'aria-checked'), 'true')
+    assert.equal(await page.getAttribute('[data-lev-response="balanced"]', 'aria-checked'), 'true')
+    await back()
+    assert.equal(await page.locator('.sheet-wrap').count(), 0)
+
     log('rename the playing song from the player menu')
     const oldName = (await state()).current
     const newName = `${oldName} (Live)`
@@ -318,7 +396,7 @@ async function main() {
     await page.click('.dialog button[type="submit"]')
     assert.equal(await page.locator('.dialog-wrap.open').count(), 1, 'an empty name is refused')
     await page.fill('.dialog [name="title"]', newName)
-    await shot('12-rename')
+    await shot('13-rename')
     await page.click('.dialog button[type="submit"]')
     await page.waitForFunction((t) => document.querySelector('#np-title').textContent === t && document.querySelector('#mini-title').textContent === t, newName)
     await waitCurrent(newName)
@@ -332,7 +410,9 @@ async function main() {
     await page.waitForTimeout(600) // session is saved shortly after a change
     await page.reload()
     await page.waitForSelector('body.ready')
-    assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 5)
+    assert.equal(await page.evaluate(() => window.__oto.lib.tracks.size), 6)
+    assert.equal(await page.evaluate(() => window.__oto.leveler.settings.on), true, 'Even out volume is still on')
+    await page.waitForFunction(() => window.__oto.engine.getLeveler().then((r) => r.settings.on && r.settings.ratio === 2.2))
     assert.equal(await page.evaluate(() => window.__oto.lib.playlists.length), 1)
     await page.waitForFunction(() => window.__oto.player.track)
     s = await state()
@@ -357,7 +437,7 @@ async function main() {
     await page.click('.tab[data-tab="library"]')
     await back()
     await view('home')
-    await shot('13-home-after')
+    await shot('14-home-after')
 
     console.log('\nAll phone UI checks passed.')
   } catch (err) {

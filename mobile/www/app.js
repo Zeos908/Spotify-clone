@@ -1599,7 +1599,7 @@
 
   /**
    * A bottom sheet of actions.
-   * items: [{ icon, label, run, danger }] (null entries are skipped)
+   * items: [{ icon, label, run, danger, note }] (null entries are skipped; note is shown on the right)
    */
   function actionSheet({ head = '', items, label = 'Options' }) {
     const el = htmlToNode(`<div class="sheet-wrap" role="dialog" aria-modal="true" aria-label="${esc(label)}">
@@ -1608,7 +1608,7 @@
         <div class="sheet-grab"><div class="grip"></div>${head}</div>
         <div class="sheet-items">${items
           .filter(Boolean)
-          .map((it, i) => `<button type="button" class="sheet-item${it.danger ? ' danger' : ''}" data-i="${i}">${icon(it.icon)}<span>${esc(it.label)}</span></button>`)
+          .map((it, i) => `<button type="button" class="sheet-item${it.danger ? ' danger' : ''}" data-i="${i}">${icon(it.icon)}<span>${esc(it.label)}</span>${it.note ? `<span class="sheet-item-note">${esc(it.note)}</span>` : ''}</button>`)
           .join('')}</div>
       </div>
     </div>`)
@@ -1736,15 +1736,155 @@
       items: [
         { icon: 'music', label: 'Add songs', run: () => addMusic(false) },
         { icon: 'folder-open', label: 'Add a folder', run: () => addMusic(true) },
+        { icon: 'audio-lines', label: 'Even out volume', note: lev.settings.on ? 'On' : 'Off', run: () => levelerSheet() },
         { icon: 'info', label: 'About Oto', run: () => about() },
       ],
     })
   }
 
+  // ---------------------------------------------------------------- even out volume
+  // Brings the quiet and loud parts of songs closer together (leveler.js, shared
+  // with the desktop app; on Android the same maths runs natively in Leveler.java).
+  const LV = window.OtoLeveler
+  const lev = { settings: LV.sanitize(load('oto:leveler', LV.DEFAULTS)), advancedOpen: !!load('oto:levelerAdvanced', false), stats: null, timer: 0 }
+  function sendLeveler() {
+    return engine.setLeveler(lev.settings).catch((err) => console.warn('Even out volume', err))
+  }
+  function setLeveler(changes) {
+    lev.settings = LV.sanitize({ ...lev.settings, ...changes })
+    store('oto:leveler', lev.settings)
+    sendLeveler()
+    updateLeveler()
+  }
+
+  const levPct = (key, v) => {
+    const r = LV.RANGES[key]
+    return `${(((v - r.min) / (r.max - r.min)) * 100).toFixed(2)}%`
+  }
+
+  function levelerSheet() {
+    const s = lev.settings
+    const seg = (group, label, presets, cur) =>
+      `<div class="seg" role="radiogroup" aria-label="${label}">${Object.entries(presets)
+        .map(([k, p]) => `<button type="button" class="seg-btn${k === cur ? ' on' : ''}" role="radio" aria-checked="${k === cur}" data-lev-${group}="${k}">${p.label}</button>`)
+        .join('')}</div>`
+    const st = LV.strengthOf(s)
+    const rs = LV.responseOf(s)
+    const el = htmlToNode(`<div class="sheet-wrap" role="dialog" aria-modal="true" aria-label="Even out volume">
+      <div class="backdrop"></div>
+      <div class="sheet full lev-sheet">
+        <div class="sheet-grab"><div class="grip"></div><div class="sheet-heading">Even out volume</div></div>
+        <div class="lev-scroll${s.on ? '' : ' off'}" id="leveler">
+          <p class="lev-intro">Brings the quiet and loud parts of songs closer together. You’ll still hear the difference between them, just less of it.</p>
+          <button type="button" class="master-row${s.on ? ' on' : ''}" role="switch" aria-checked="${s.on}" data-lev-toggle>
+            <span class="master-label">Use Even out volume</span><span class="switch${s.on ? ' on' : ''}"><span class="switch-knob"></span></span>
+          </button>
+          <div class="set-body">
+            <div class="set-field"><div class="set-label">Strength</div>${seg('strength', 'Strength', LV.STRENGTHS, st)}<p class="set-hint" data-hint="strength">${LV.HINTS.strength[st]}</p></div>
+            <div class="set-field"><div class="set-label">Response</div>${seg('response', 'Response', LV.RESPONSES, rs)}<p class="set-hint" data-hint="response">${LV.HINTS.response[rs]}</p></div>
+            <div class="set-field"><div class="set-label">Right now</div>
+              <div class="lev-meter" aria-hidden="true"><div class="lev-meter-down" id="lev-down"></div><div class="lev-meter-mid"></div><div class="lev-meter-up" id="lev-up"></div></div>
+              <div class="lev-meter-scale" aria-hidden="true"><span>Turned down</span><span>Turned up</span></div>
+              <p class="set-hint" id="lev-now" aria-live="off"></p>
+            </div>
+            <details class="set-advanced" id="lev-advanced"${lev.advancedOpen ? ' open' : ''}>
+              <summary>${icon('sliders-horizontal')}<span>Advanced</span>${icon('chevron-down', 'summary-arrow')}</summary>
+              ${LV.FIELDS.map((f) => {
+                const r = LV.RANGES[f.key]
+                return `<label class="range-field"><span class="range-top"><span class="set-label">${f.label}</span><output data-out="${f.key}">${esc(f.fmt(s[f.key]))}</output></span>
+                  <input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${s[f.key]}" data-lev-field="${f.key}" style="--pct: ${levPct(f.key, s[f.key])}"><span class="set-hint">${esc(f.hint)}</span></label>`
+              }).join('')}
+              <button type="button" class="pill-btn reset-btn" data-lev-reset>${icon('rotate-ccw')}<span>Back to Medium and Balanced</span></button>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>`)
+    const close = openLayer(el, {
+      onClose: () => {
+        clearInterval(lev.timer)
+        lev.timer = 0
+      },
+    })
+    el.querySelector('.backdrop').addEventListener('click', close)
+    const body = el.querySelector('#leveler')
+    body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-lev-toggle],[data-lev-strength],[data-lev-response],[data-lev-reset]')
+      if (!b) return
+      if (b.matches('[data-lev-toggle]')) setLeveler({ on: !lev.settings.on })
+      else if (b.dataset.levStrength) setLeveler(LV.STRENGTHS[b.dataset.levStrength])
+      else if (b.dataset.levResponse) setLeveler(LV.RESPONSES[b.dataset.levResponse])
+      else setLeveler({ ...LV.DEFAULTS, on: lev.settings.on })
+    })
+    body.addEventListener('input', (e) => {
+      const key = e.target.dataset.levField
+      if (key) setLeveler({ [key]: Number(e.target.value) })
+    })
+    el.querySelector('#lev-advanced').addEventListener('toggle', (e) => {
+      lev.advancedOpen = e.target.open
+      store('oto:levelerAdvanced', lev.advancedOpen)
+    })
+    sheetDrag(el, close)
+    hydrate(el)
+    lev.stats = null
+    updateLevelerMeter()
+    const poll = async () => {
+      try {
+        const r = await engine.getLeveler()
+        // The native side reports how long ago it last worked on sound: old numbers mean nothing is playing.
+        lev.stats = player.playing && r.stats && r.stats.age >= 0 && r.stats.age < 1500 ? r.stats : null
+      } catch {
+        lev.stats = null
+      }
+      updateLevelerMeter()
+    }
+    lev.timer = setInterval(poll, 250)
+    poll()
+  }
+
+  /** Brings the sheet (if it's open) up to date without redrawing it, so sliders keep working mid-drag. */
+  function updateLeveler() {
+    const body = $('#leveler')
+    if (!body) return
+    const s = lev.settings
+    body.classList.toggle('off', !s.on)
+    const sw = body.querySelector('[data-lev-toggle]')
+    sw.classList.toggle('on', s.on)
+    sw.querySelector('.switch').classList.toggle('on', s.on)
+    sw.setAttribute('aria-checked', String(s.on))
+    const st = LV.strengthOf(s)
+    const rs = LV.responseOf(s)
+    for (const [group, cur] of [['strength', st], ['response', rs]])
+      for (const b of body.querySelectorAll(`[data-lev-${group}]`)) {
+        const on = b.getAttribute(`data-lev-${group}`) === cur
+        b.classList.toggle('on', on)
+        b.setAttribute('aria-checked', String(on))
+      }
+    body.querySelector('[data-hint="strength"]').textContent = LV.HINTS.strength[st]
+    body.querySelector('[data-hint="response"]').textContent = LV.HINTS.response[rs]
+    for (const f of LV.FIELDS) {
+      const input = body.querySelector(`[data-lev-field="${f.key}"]`)
+      if (Number(input.value) !== s[f.key]) input.value = s[f.key]
+      input.style.setProperty('--pct', levPct(f.key, s[f.key]))
+      body.querySelector(`[data-out="${f.key}"]`).textContent = f.fmt(s[f.key])
+    }
+    updateLevelerMeter()
+  }
+
+  function updateLevelerMeter() {
+    const now = $('#lev-now')
+    if (!now) return
+    const d = LV.describe(lev.settings, lev.stats)
+    const pct = (db) => `${Math.min(50, (Math.abs(db) / 12) * 50)}%`
+    $('#lev-up').style.width = d.gain > 0 ? pct(d.gain) : '0%'
+    $('#lev-down').style.width = d.gain < 0 ? pct(d.gain) : '0%'
+    if (now.textContent !== d.text) now.textContent = d.text
+  }
+
   function about() {
     dialog({
       title: 'Oto',
-      body: `<p class="dialog-text">Version 1.1.0. A music player for your own files. Songs you add are copied into Oto and never leave your phone.</p><p class="dialog-text dim">Icons from Lucide (ISC license).</p>`,
+      body: `<p class="dialog-text">Version 1.2.0. A music player for your own files. Songs you add are copied into Oto and never leave your phone.</p><p class="dialog-text dim">Icons from Lucide (ISC license).</p>`,
       ok: 'Close',
       cancel: false,
       onOk: () => true,
@@ -2342,6 +2482,7 @@
       console.error(err)
       toast('Couldn’t open your library. Restart Oto and try again.', { ms: 10000 })
     }
+    if (lev.settings.on) sendLeveler()
     lib.ready = true
     changed()
     if (!ROOTS.includes(parseRoute().name) || !history.state) history.replaceState({ tab: 'home', scroll: 0 }, '', '#/home')
@@ -2361,6 +2502,8 @@
     back: goBack,
     addFiles,
     curPos,
+    leveler: lev,
+    setLeveler,
   }
 
   if (!window.OTO_TOO_OLD) start()

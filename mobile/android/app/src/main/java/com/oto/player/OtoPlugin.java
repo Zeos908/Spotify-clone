@@ -699,4 +699,49 @@ public class OtoPlugin extends Plugin {
             call.resolve();
         });
     }
+
+    // ------------------------------------------------------------ even out volume
+
+    /** Saves the "Even out volume" settings; the player picks them up within one buffer. */
+    @PluginMethod
+    public void setLeveler(PluginCall call) {
+        Leveler.Settings d = Leveler.Settings.DEFAULT;
+        Leveler.Settings s = new Leveler.Settings(
+            Boolean.TRUE.equals(call.getBoolean("on", d.on)),
+            call.getDouble("threshold", d.threshold),
+            call.getDouble("ratio", d.ratio),
+            call.getDouble("attack", d.attack),
+            call.getDouble("release", d.release),
+            call.getDouble("boost", d.boost));
+        LevelerState.save(getContext(), s);
+        call.resolve(levelerState());
+    }
+
+    /** The settings in use and the latest readings, for the meter in Settings. */
+    @PluginMethod
+    public void getLeveler(PluginCall call) {
+        LevelerState.load(getContext());
+        call.resolve(levelerState());
+    }
+
+    private static JSObject levelerState() {
+        Leveler.Settings s = LevelerState.settings();
+        JSObject settings = new JSObject();
+        settings.put("on", s.on);
+        settings.put("threshold", s.threshold);
+        settings.put("ratio", s.ratio);
+        settings.put("attack", s.attack);
+        settings.put("release", s.release);
+        settings.put("boost", s.boost);
+        JSObject stats = new JSObject();
+        stats.put("reduction", LevelerState.reduction);
+        stats.put("inLevel", LevelerState.inLevel);
+        stats.put("outLevel", LevelerState.outLevel);
+        stats.put("frames", LevelerState.frames);
+        stats.put("age", LevelerState.updatedAt == 0 ? -1 : android.os.SystemClock.uptimeMillis() - LevelerState.updatedAt);
+        JSObject out = new JSObject();
+        out.put("settings", settings);
+        out.put("stats", stats);
+        return out;
+    }
 }

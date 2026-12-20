@@ -42,6 +42,20 @@ your PC". Click **More info**, then **Run anyway**.
 - **Edit info:** fix the title, artist, album, track number, year or cover for
   one song or many at once. Renaming and editing only change Oto's library,
   not your files.
+- **Even out volume:** brings the quiet and loud parts of songs closer together,
+  so you don't have to keep reaching for the volume. Loud parts still sound
+  louder, just by less. Turn it on with the sound-wave button next to the
+  queue button. Right-click that button, or use the **⚙** button at the top,
+  for its settings:
+  - **Strength:** Gentle, Medium or Strong. This sets how close together the
+    parts end up.
+  - **Response:** Smooth, Balanced or Quick. This sets how fast it reacts when
+    a song gets louder or quieter.
+  - **Right now** shows what it's doing to the song that's playing.
+  - **Advanced** has sliders for threshold, ratio, attack, release and boost,
+    and a button to go back to Medium and Balanced.
+
+  It is off until you turn it on, and it never lets the sound clip.
 
 ### Keyboard shortcuts
 
@@ -68,7 +82,7 @@ Electron (`main.js`, `preload.js`).
 cd desktop
 npm install
 npm start                # run the app
-npm test                 # tag reader unit tests
+npm test                 # tag reader and Even out volume unit tests
 npm run test:electron    # end-to-end test that drives the real app
 npm run dist             # Windows installer + portable exe in dist/ (run on Windows)
 ```
@@ -79,6 +93,10 @@ npm run dist             # Windows installer + portable exe in dist/ (run on Win
 - The **Desktop app** GitHub workflow builds both on Windows and runs the
   end-to-end test against the packaged `Oto.exe`. Pushing a `desktop-v*` tag
   publishes a release.
+- Even out volume is [`app/leveler.js`](app/leveler.js): a gentle compressor
+  with a soft knee, a makeup boost and a safety limiter. It runs in an
+  AudioWorklet between the song and the volume control. The phone app uses
+  the same file, and the Android player runs a Java copy of the same maths.
 - `npm run icons` redraws the icons from `build/make-icons.js`. It needs a
   Chromium binary, set with the `CHROMIUM` variable.
 

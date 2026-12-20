@@ -12,6 +12,7 @@ const copies = [
   [path.join(shared, 'tags.js'), 'tags.js'],
   [path.join(shared, 'db.js'), 'db.js'],
   [path.join(shared, 'icons.js'), 'icons.js'],
+  [path.join(shared, 'leveler.js'), 'leveler.js'],
   [require.resolve('@capacitor/core/dist/capacitor.js'), 'capacitor.js'],
 ]
 for (const [from, to] of copies) {

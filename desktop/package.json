@@ -1,7 +1,7 @@
 {
   "name": "oto-desktop",
   "productName": "Oto",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Oto, a music player for your own MP3s",
   "author": "Oto",
   "private": true,
@@ -9,7 +9,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/tags.test.js",
+    "test": "node --test test/tags.test.js test/leveler.test.js",
     "test:ui": "node test/ui.e2e.js",
     "test:electron": "node test/electron.e2e.js",
     "icons": "node build/make-icons.js",

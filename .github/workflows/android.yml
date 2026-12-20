@@ -3,12 +3,12 @@ name: Android app
 on:
   push:
     branches: [main]
-    # The phone app shares the tag reader, database and icons with desktop/app.
-    paths: ['mobile/**', 'desktop/app/**', 'desktop/test/fixtures.js', '.github/workflows/android.yml']
+    # The phone app shares the tag reader, database, icons and leveler with desktop/app.
+    paths: ['mobile/**', 'desktop/app/**', 'desktop/test/fixtures.js', 'desktop/test/loud-and-quiet.mp3', '.github/workflows/android.yml']
     # Pushing a tag like android-v1.0.0 also publishes a release with the APK.
     tags: ['android-v*']
   pull_request:
-    paths: ['mobile/**', 'desktop/app/**', 'desktop/test/fixtures.js', '.github/workflows/android.yml']
+    paths: ['mobile/**', 'desktop/app/**', 'desktop/test/fixtures.js', 'desktop/test/loud-and-quiet.mp3', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -74,9 +74,9 @@ jobs:
           else
             echo "::notice::No OTO_KEYSTORE_BASE64 secret, so the release APK will be unsigned."
           fi
-      - name: Build
+      - name: Build (and unit-test the native Even out volume code)
         working-directory: mobile/android
-        run: ./gradlew --no-daemon assembleDebug assembleRelease
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
         env:
           OTO_KEYSTORE_PASSWORD: ${{ secrets.OTO_KEYSTORE_PASSWORD }}
       - name: Name the APKs
