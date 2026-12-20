@@ -265,8 +265,13 @@ async function main() {
     console.log(`    the tone measures ${toneLufs} LUFS (ffmpeg: -6.6)`)
     assert.ok(Math.abs(toneLufs + 6.55) < 0.3, 'the phone measures the tone like ffmpeg does')
     await page.evaluate(() => window.__oto.back())
+    const V = process.env.VARIANT || ''
+    console.log(`    probe variant ${V}`)
+    if (V === 'd') await sleep(3000)
     await page.click('.tab[data-tab="library"]')
-    await page.click('.lrow[href="#/songs"]')
+    if (V === 'c') await page.$eval('.lrow[href="#/songs"]', (a) => a.click())
+    else await page.click('.lrow[href="#/songs"]')
+    console.log('    probe: songs opened')
     await page.waitForSelector('#main[data-view="songs"]')
     await page.locator('#main .row', { hasText: 'Loud and quiet' }).click()
     await until('the tone to play', async () => {

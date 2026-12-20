@@ -102,7 +102,7 @@ jobs:
           if-no-files-found: error
 
   emulator:
-    name: Emulator test (Android ${{ matrix.api }})
+    name: Emulator test (Android ${{ matrix.api }}, ${{ matrix.variant }})
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -110,6 +110,20 @@ jobs:
       fail-fast: false
       matrix:
         api: [34]
+        variant: [a, b, c, d]
+        include:
+          - variant: a
+            gpu: swiftshader_indirect
+            extra: -show-kernel
+          - variant: b
+            gpu: swangle_indirect
+            extra: ''
+          - variant: c
+            gpu: swiftshader_indirect
+            extra: ''
+          - variant: d
+            gpu: swiftshader_indirect
+            extra: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -135,16 +149,17 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -no-boot-anim -camera-back none ${{ matrix.extra }}
           working-directory: mobile
           script: node test/android.e2e.js
         env:
           APK: out/app-debug.apk
           SCREENSHOTS: android-screenshots
+          VARIANT: ${{ matrix.variant }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-screenshots-${{ matrix.api }}
+          name: android-screenshots-${{ matrix.api }}-${{ matrix.variant }}
           # Screenshots and logcat, plus the emulator's own crash reports.
           path: |
             mobile/android-screenshots
