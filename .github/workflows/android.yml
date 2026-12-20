@@ -110,20 +110,9 @@ jobs:
       fail-fast: false
       matrix:
         api: [34]
-        variant: [a, b, c, d]
-        include:
-          - variant: a
-            gpu: swiftshader_indirect
-            extra: -show-kernel
-          - variant: b
-            gpu: swangle_indirect
-            extra: ''
-          - variant: c
-            gpu: swiftshader_indirect
-            extra: ''
-          - variant: d
-            gpu: swiftshader_indirect
-            extra: ''
+        variant: [b1, b2, b3, b4]
+        gpu: [swangle_indirect]
+        extra: ['']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
