@@ -135,7 +135,9 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
+          # swiftshader_indirect froze the whole emulator on WebView taps in about
+          # half the runs (1.1.0 and 1.3.0); swangle_indirect passed 5 runs out of 5.
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -no-boot-anim -camera-back none
           working-directory: mobile
           script: node test/android.e2e.js
         env:
